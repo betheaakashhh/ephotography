@@ -215,6 +215,9 @@
 .model-card p { margin: 0; font-size: var(--fs-sm); line-height: 1.5; flex: 1; }
 .model-meta { display: flex; gap: 6px; flex-wrap: wrap; }
 .model-meta span { font-size: var(--fs-xs); color: var(--fg-muted); padding: 1px 6px; border-radius: 4px; background: var(--bg-active); }
+.model-note { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); font-size: var(--fs-xs); color: var(--fg); }
+.model-note svg { color: var(--warning); flex: none; }
+.model-note .btn { flex: none; }
 .profile-head { display: flex; align-items: center; gap: 18px; margin-bottom: 24px; }
 .profile-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
 .profile-head p { margin: 4px 0 0; }

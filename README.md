@@ -80,6 +80,7 @@ npm run pin-models   # downloads each model once and writes sha256 into shared/m
 ```bash
 npm test             # crop maths, sheet layout, database, library, batch queue, cloud sync
 npm run test:engine  # end-to-end: real photo -> engine -> cut-out -> sheet (needs the venv)
+cd engine && .venv/Scripts/python -m unittest discover tests   # engine unit tests (macOS/Linux: .venv/bin/python)
 ```
 
 ---
@@ -136,4 +137,5 @@ Then right-click a folder or photo and choose **Available in cloud**. Only those
 | Slow on an old PC | Use BiRefNet Lite or MODNet, set **Settings → Working resolution** to Fast, and keep **Preload model** on. |
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
+| "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |

@@ -128,6 +128,13 @@ export function buildApi(ctx) {
     'models.cancel': (id) => models.cancel(id),
     'models.remove': (id) => models.remove(id),
     'models.verify': (id) => models.verify(id),
+    // forget that a model failed on the GPU and let the engine try the GPU again
+    'models.retryGpu': async (id) => {
+      models.clearGpuBlock(id);
+      await ctx.configureEngine?.();
+      log.info(`GPU re-enabled for ${id || 'all models'} - it will be tried on the next photo`);
+      return true;
+    },
     'models.import': async (id) => {
       const r = await dialog.showOpenDialog(win(), { title: 'Choose model file (.onnx)', filters: [{ name: 'ONNX model', extensions: ['onnx'] }], properties: ['openFile'] });
       if (r.canceled || !r.filePaths[0]) return null;

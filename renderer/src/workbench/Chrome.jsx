@@ -302,9 +302,10 @@ export function StatusBar() {
   const models = useStore((s) => s.models);
 
   const sys = engine.info?.system;
-  const gpu = sys?.gpu && settings['ai.device'] !== 'cpu';
-  const provider = gpu ? (sys.providers.find((p) => p !== 'CPUExecutionProvider') || '').replace('ExecutionProvider', '').replace('Dml', 'DirectML') : 'CPU';
   const model = models.find((m) => m.id === settings['ai.model']);
+  // a model that ran out of GPU memory on this PC runs on CPU (see models.gpuBlocked)
+  const gpu = sys?.gpu && settings['ai.device'] !== 'cpu' && !(model?.installed && model.gpuBlocked);
+  const provider = gpu ? (sys.providers.find((p) => p !== 'CPUExecutionProvider') || '').replace('ExecutionProvider', '').replace('Dml', 'DirectML') : 'CPU';
   const busy = batch.running > 0 || batch.queued > 0;
   const runningJob = jobs.find((j) => j.status === 'running');
   const failed = batch.failed + jobs.filter((j) => j.status === 'done').reduce((a, j) => a + (j.failed || 0), 0);
@@ -317,6 +318,9 @@ export function StatusBar() {
       { label: 'Compute: Auto', checked: settings['ai.device'] === 'auto', run: () => A.setSetting('ai.device', 'auto') },
       { label: 'Compute: GPU', checked: settings['ai.device'] === 'gpu', run: () => A.setSetting('ai.device', 'gpu') },
       { label: 'Compute: CPU only', checked: settings['ai.device'] === 'cpu', run: () => A.setSetting('ai.device', 'cpu') },
+      ...(model?.gpuBlocked && sys?.gpu
+        ? ['sep', { label: `Retry GPU for ${model.name}`, run: () => A.retryGpu(model) }]
+        : []),
       'sep',
       { label: 'Restart Engine', command: 'engine.restart' },
     ], { placement: 'up', label: 'engine' });

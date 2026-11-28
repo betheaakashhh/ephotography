@@ -97,7 +97,7 @@ export function createMockApi() {
   const logs = [];
   let paused = false;
   let pumping = false;
-  const models = modelsFile.models.map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0 }));
+  const models = modelsFile.models.map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0, gpuBlocked: injected.gpuBlocked && m.id === 'birefnet-portrait' ? 'the graphics card ran out of memory' : null }));
   const sync = { provider: 'folder', configured: true, syncing: false, lastSync: now() - 1000 * 60 * 12, error: null, pending: 2, remote: 'Google Drive/ephotography' };
   settings['cloud.provider'] = 'folder';
   settings['cloud.folderPath'] = 'G:\\My Drive';
@@ -562,6 +562,11 @@ export function createMockApi() {
     },
     'models.verify': async () => ({ ok: true, providers: ['DmlExecutionProvider'], warmupMs: 900 }),
     'models.import': async () => api['models.list'](),
+    'models.retryGpu': async (id) => {
+      for (const m of models) if (!id || m.id === id) m.gpuBlocked = null;
+      emit('models:update', api['models.list']());
+      return true;
+    },
     'print.printers': () => [
       { name: 'EPSON L3250 Series', displayName: 'EPSON L3250 Series', isDefault: true },
       { name: 'Canon SELPHY CP1500', displayName: 'Canon SELPHY CP1500', isDefault: false },

@@ -67,13 +67,32 @@ async function bootstrapServices() {
   });
   engine.on('$/log', (p) => log[p.level === 'warn' ? 'warn' : 'info'](p.message, 'engine'));
 
-  const models = new ModelManager({ dir: path.join(userData, 'models'), registry, engine, bus, fetchImpl: (url, init) => net.fetch(url, init), log });
+  const models = new ModelManager({ dir: path.join(userData, 'models'), registry, engine, bus, settings, fetchImpl: (url, init) => net.fetch(url, init), log });
+
+  // Models that ran out of GPU memory on this PC run on CPU (remembered across restarts).
+  const configureEngine = () =>
+    engine.call('engine.configure', { gpuBlocked: models.gpuBlockedPaths() }).catch((e) => log.warn(`Engine configure failed: ${e.message}`));
+  engine.on('state', (state) => state === 'ready' && configureEngine());
+  engine.on('$/gpuFallback', ({ path: modelPath, reason }) => {
+    const m = models.blockGpu(modelPath, reason);
+    const name = m?.name || path.basename(modelPath);
+    const cores = ctx?.engineInfo?.system?.cores || 0;
+    const lighter = m?.id === 'birefnet-portrait' && models.registry.models.some((x) => x.id === 'birefnet-lite');
+    log.warn(`${name}: ${reason} - switched to CPU for this model (quality is the same, it is just slower).`);
+    send('notify', {
+      level: 'warn',
+      message:
+        `${name} needs more graphics memory than this PC has, so it now runs on the CPU - same quality, slower.` +
+        (lighter && cores && cores <= 4 ? ' For faster results on this PC, try BiRefNet Lite in AI Models.' : ''),
+    });
+  });
   const library = new Library({ db, paths, engine, settings, models, specs: specsFile.specs, papers: papers.papers, bus, log });
   const batch = new BatchQueue({ db, library, settings, bus, log });
   const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
   const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
 
   ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
+  ctx.configureEngine = configureEngine;
   ctx.restartEngine = async () => {
     await engine.stop();
     await startEngine();
@@ -87,11 +106,16 @@ async function bootstrapServices() {
   return ctx;
 }
 
+function configureEngineNow() {
+  return ctx.configureEngine ? ctx.configureEngine() : Promise.resolve();
+}
+
 async function startEngine() {
   const { engine, log, settings, models } = ctx;
   try {
     const t = Date.now();
     await engine.start();
+    await configureEngineNow();
     ctx.engineInfo = await engine.call('engine.info');
     const sys = ctx.engineInfo.system;
     log.info(`Engine ${ctx.engineInfo.version} ready in ${Date.now() - t} ms · ${sys.cores} cores · ${sys.gpu ? 'GPU: ' + sys.providers.filter((p) => p !== 'CPUExecutionProvider').join(', ') : 'CPU only'}`);
