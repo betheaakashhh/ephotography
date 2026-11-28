@@ -422,6 +422,11 @@ export function openSettings(query = '') {
   setState({ settingsQuery: query });
 }
 
+export async function retryGpu(model) {
+  await invoke('models.retryGpu', model?.id);
+  toast('info', `${model?.name || 'Models'} will try the GPU again on the next photo.`);
+}
+
 export async function restartEngine() {
   toast('info', 'Restarting processing engine…');
   await invoke('engine.restart');

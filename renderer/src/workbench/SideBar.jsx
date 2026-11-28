@@ -617,7 +617,7 @@ function ModelsView() {
                     <span style={{ display: 'block' }}>
                       {m.name} <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>{m.tier}</span>
                     </span>
-                    {m.downloading ? <Progress value={(m.received / m.total) * 100} label={`Downloading ${m.name}`} /> : <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>{m.installed ? `Installed · ${bytes(m.bytes)}` : `${m.sizeMB} MB download`}</span>}
+                    {m.downloading ? <Progress value={(m.received / m.total) * 100} label={`Downloading ${m.name}`} /> : <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>{m.installed ? `Installed · ${bytes(m.bytes)}${m.gpuBlocked ? ' · on CPU' : ''}` : `${m.sizeMB} MB download`}</span>}
                   </span>
                   {!m.installed && !m.downloading && <IconButton icon={<VscDesktopDownload />} label={`Download ${m.name}`} onClick={(e) => (e.stopPropagation(), invoke('models.download', m.id))} />}
                   {m.installed && selected && <Badge tone="accent">active</Badge>}

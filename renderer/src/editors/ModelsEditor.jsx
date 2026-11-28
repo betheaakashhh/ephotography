@@ -2,7 +2,7 @@ import { useState } from 'react';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, Progress } from '../components/controls.jsx';
-import { VscCheck, VscChip, VscDebugStop, VscDesktopDownload, VscFolderOpened, VscLoading, VscPassFilled, VscShield, VscSparkle, VscTrash } from '../icons.jsx';
+import { VscCheck, VscChip, VscDebugStop, VscDesktopDownload, VscFolderOpened, VscInfo, VscLoading, VscPassFilled, VscShield, VscSparkle, VscTrash } from '../icons.jsx';
 import { bytes } from '../lib/format.js';
 import { useStore } from '../store.js';
 
@@ -19,7 +19,8 @@ export function ModelsEditor() {
     setVerifying(m.id);
     try {
       const r = await invoke('models.verify', m.id);
-      A.toast(r?.ok ? 'success' : 'error', r?.ok ? `${m.name} works · ${r.providers?.[0]?.replace('ExecutionProvider', '') || 'CPU'} · warm-up ${r.warmupMs} ms` : `${m.name} failed: ${r?.error || 'unknown error'}`);
+      const where = (r?.providers?.[0] || 'CPU').replace('ExecutionProvider', '').replace('Dml', 'DirectML');
+      A.toast(r?.ok ? 'success' : 'error', r?.ok ? `${m.name} works · ${where}${r.gpuFallback ? ' (GPU memory too small)' : ''} · warm-up ${r.warmupMs} ms` : `${m.name} failed: ${r?.error || 'unknown error'}`);
     } catch (e) {
       A.toast('error', e.message);
     } finally {
@@ -77,6 +78,15 @@ export function ModelsEditor() {
                   <span>{m.license}</span>
                   <span>{m.kind}</span>
                 </div>
+                {m.installed && m.gpuBlocked && gpus.length > 0 && (
+                  <div className="model-note" role="note">
+                    <VscInfo aria-hidden="true" />
+                    <span className="grow">Runs on CPU on this PC: {m.gpuBlocked}. Same quality, slower.</span>
+                    <button type="button" className="btn sm ghost" onClick={() => A.retryGpu(m)}>
+                      Retry GPU
+                    </button>
+                  </div>
+                )}
                 {m.downloading ? (
                   <div className="col" style={{ gap: 6 }}>
                     <Progress value={(m.received / m.total) * 100} label={`Downloading ${m.name}`} />

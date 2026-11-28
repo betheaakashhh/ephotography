@@ -8,11 +8,46 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 export class ModelManager {
-  constructor({ dir, registry, engine, bus, fetchImpl, log }) {
-    Object.assign(this, { dir, registry, engine, bus, log });
+  constructor({ dir, registry, engine, bus, fetchImpl, log, settings }) {
+    Object.assign(this, { dir, registry, engine, bus, log, settings });
     this.fetch = fetchImpl || globalThis.fetch;
     this.active = new Map(); // id -> { ctrl, received, total, speed }
     fs.mkdirSync(dir, { recursive: true });
+    this.gpuFile = path.join(dir, 'gpu-blocked.json');
+    this.gpuBlocked = readJson(this.gpuFile, {}); // id -> { reason, at }
+  }
+
+  // ---------------------------------------------------- GPU -> CPU memory
+  // A model that failed on this PC's GPU (e.g. DirectML "not enough memory" on an
+  // integrated GPU) runs on CPU from then on, so it doesn't fail again on every launch.
+  gpuBlockedPaths() {
+    return this.registry.models.filter((m) => this.gpuBlocked[m.id]).map((m) => this.file(m));
+  }
+
+  /** Called when the engine reports a GPU fallback. Returns the model entry (or null). */
+  blockGpu(modelPath, reason) {
+    const norm = (p) => path.resolve(p).toLowerCase();
+    const m = this.registry.models.find((x) => norm(this.file(x)) === norm(modelPath));
+    if (!m) return null;
+    this.gpuBlocked[m.id] = { reason, at: new Date().toISOString() };
+    this._saveGpu();
+    this.bus.emit('models:update', this.list());
+    return m;
+  }
+
+  clearGpuBlock(id) {
+    if (id) delete this.gpuBlocked[id];
+    else this.gpuBlocked = {};
+    this._saveGpu();
+    this.bus.emit('models:update', this.list());
+  }
+
+  _saveGpu() {
+    try {
+      fs.writeFileSync(this.gpuFile, JSON.stringify(this.gpuBlocked, null, 2));
+    } catch (e) {
+      this.log?.warn?.(`Could not save GPU settings: ${e.message}`);
+    }
   }
 
   file(m) {
@@ -40,6 +75,7 @@ export class ModelManager {
         received: a?.received || 0,
         total: a?.total || m.sizeMB * 1024 * 1024,
         speed: a?.speed || 0,
+        gpuBlocked: this.gpuBlocked[m.id]?.reason || null,
       };
     });
   }
@@ -121,7 +157,8 @@ export class ModelManager {
 
   async verify(id) {
     const m = this.registry.models.find((x) => x.id === id);
-    const r = await this.engine.call('models.verify', { path: this.file(m), kind: m.kind }, { timeout: 10 * 60 * 1000 });
+    const device = this.settings?.get('ai.device') || 'auto';
+    const r = await this.engine.call('models.verify', { path: this.file(m), kind: m.kind, device }, { timeout: 10 * 60 * 1000 });
     this.log?.info?.(`Model ${id} ready on ${r.providers.join(', ')} (warm-up ${r.warmupMs} ms)`);
     return r;
   }
@@ -165,4 +202,12 @@ export async function sha256File(file) {
   const h = crypto.createHash('sha256');
   await pipeline(fs.createReadStream(file), h);
   return h.digest('hex');
+}
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
 }

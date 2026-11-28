@@ -6,7 +6,10 @@ Speed decisions (no cloud GPU needed - everything runs on the user's PC):
       Windows -> DirectML (any DX12 GPU: NVIDIA / AMD / Intel iGPU)
       NVIDIA  -> CUDA
       macOS   -> CoreML (Apple Neural Engine / GPU)
-    and we silently fall back to CPU if a provider fails to initialise
+    and we fall back to CPU if a provider fails to initialise *or* fails while
+    running (e.g. DirectML "not enough memory" on an integrated GPU with a big
+    model). A model that failed on the GPU is remembered (GPU_BLOCKED, persisted
+    by the app) so later runs go straight to CPU instead of failing again.
   * CPU sessions use all physical cores with full graph optimisation
 """
 from __future__ import annotations
@@ -15,10 +18,17 @@ import os
 import platform
 import threading
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 try:
     import onnxruntime as ort  # type: ignore
+
+    # ORT's own C++ logger prints coloured "[E:onnxruntime ...]" lines to stderr for errors we
+    # already catch and handle in Python - keep the app log readable (4 = fatal only).
+    try:
+        ort.set_default_logger_severity(4)
+    except Exception:  # noqa: BLE001
+        pass
 except Exception:  # noqa: BLE001  - engine still works in "classic" mode without ORT
     ort = None
 
@@ -28,6 +38,41 @@ GPU_PROVIDERS = (
     "CoreMLExecutionProvider",
     "ROCMExecutionProvider",
 )
+
+
+# Models (by absolute path) that failed on the GPU in this install -> run them on CPU.
+GPU_BLOCKED: Dict[str, str] = {}
+# Called as on_gpu_fallback(model_path, reason) when a model is moved from GPU to CPU.
+on_gpu_fallback: Optional[Callable[[str, str], None]] = None
+
+def friendly_gpu_reason(exc: BaseException) -> str:
+    msg = str(exc).lower()
+    if any(h in msg for h in ("not enough memory", "out of memory", "8007000e", "failed to allocate", "bad allocation", "memoryallocation")):
+        return "the graphics card ran out of memory"
+    if any(h in msg for h in ("887a0005", "887a0006", "device removed", "device hung")):
+        return "the graphics driver reset"
+    return "the GPU driver reported an error"
+
+
+def block_gpu(path: str, reason: str) -> None:
+    GPU_BLOCKED[os.path.abspath(path)] = reason
+    SESSIONS.drop(path)
+    cb = on_gpu_fallback
+    if cb:
+        try:
+            cb(path, reason)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def set_gpu_blocked(paths: List[str]) -> None:
+    GPU_BLOCKED.clear()
+    for p in paths or []:
+        GPU_BLOCKED[os.path.abspath(p)] = "remembered"
+
+
+def has_gpu(providers: List[str]) -> bool:
+    return any(p in GPU_PROVIDERS for p in providers)
 
 
 def available() -> bool:
@@ -72,6 +117,8 @@ class SessionCache:
     def get(self, path: str, device: str = "auto", threads: Optional[int] = None):
         if ort is None:
             raise RuntimeError("onnxruntime is not installed")
+        if device != "cpu" and os.path.abspath(path) in GPU_BLOCKED:
+            device = "cpu"
         key = (os.path.abspath(path), device)
         with self._lock:
             if key in self._items:
@@ -89,6 +136,13 @@ class SessionCache:
         with self._lock:
             self._items.clear()
 
+    def drop(self, path: str) -> None:
+        """Forget every session of one model (frees GPU memory before a CPU retry)."""
+        ap = os.path.abspath(path)
+        with self._lock:
+            for key in [k for k in self._items if k[0] == ap]:
+                del self._items[key]
+
     def _create(self, path: str, device: str, threads: Optional[int]):
         providers = pick_providers(device)
         errors = []
@@ -101,14 +155,23 @@ class SessionCache:
             so.inter_op_num_threads = 1
             if "DmlExecutionProvider" in chain:
                 so.enable_mem_pattern = False  # required by DirectML
-            so.log_severity_level = 3
+            so.log_severity_level = 4  # errors are raised to Python and reported by us
             try:
                 sess = ort.InferenceSession(path, sess_options=so, providers=chain)
                 self.last_providers[os.path.abspath(path)] = sess.get_providers()
+                if chain is not providers and has_gpu(providers):
+                    # GPU could not even load the model -> remember, like a failed run
+                    GPU_BLOCKED[os.path.abspath(path)] = errors[-1] if errors else "load failed"
+                    cb = on_gpu_fallback
+                    if cb:
+                        try:
+                            cb(path, friendly_gpu_reason(Exception(errors[-1] if errors else "")))
+                        except Exception:  # noqa: BLE001
+                            pass
                 return sess
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{chain}: {exc}")
-                if chain == ["CPUExecutionProvider"]:
+                if chain == ["CPUExecutionProvider"] or not has_gpu(chain):
                     break
         raise RuntimeError("Could not load model: " + " | ".join(errors))
 
@@ -126,4 +189,5 @@ def system_info() -> Dict[str, object]:
         "gpu": any(p in available_providers() for p in GPU_PROVIDERS),
         "cores": physical_cores(),
         "logicalCores": os.cpu_count(),
+        "gpuBlocked": sorted(GPU_BLOCKED),
     }

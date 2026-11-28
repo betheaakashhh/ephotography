@@ -41,6 +41,8 @@ class Segmenter:
         self.path = model_path
         self.kind = kind
         self.cfg = {**KIND_DEFAULTS[kind], **(overrides or {})}
+        self.threads = threads
+        self.gpu_fallback: Optional[str] = None  # reason, if this model was moved to CPU
         self.session = runtime.SESSIONS.get(model_path, device, threads)
         self.input_name = self.session.get_inputs()[0].name
         self.providers = self.session.get_providers()
@@ -50,7 +52,7 @@ class Segmenter:
         """rgb: HxWx3 uint8 -> alpha HxW float32 in [0,1] at the same size."""
         h, w = rgb.shape[:2]
         tensor, (tw, th) = self._preprocess(rgb)
-        out = self.session.run(None, {self.input_name: tensor})
+        out = self._run(tensor)
         pred = self._postprocess(out)
         if pred.shape != (h, w):
             interp = cv2.INTER_CUBIC if pred.shape[0] < h else cv2.INTER_AREA
@@ -61,6 +63,23 @@ class Segmenter:
         self.predict(np.full((256, 256, 3), 127, np.uint8))
 
     # ------------------------------------------------------------- internal
+    def _run(self, tensor: np.ndarray):
+        try:
+            return self.session.run(None, {self.input_name: tensor})
+        except Exception as exc:  # noqa: BLE001
+            if not runtime.has_gpu(self.providers):
+                raise
+            # GPU failed while running (typically DirectML "not enough memory" on an integrated
+            # GPU with a large model). Free the GPU session and redo this image on the CPU.
+            reason = runtime.friendly_gpu_reason(exc)
+            self.session = None
+            runtime.block_gpu(self.path, reason)
+            self.session = runtime.SESSIONS.get(self.path, "cpu", self.threads)
+            self.input_name = self.session.get_inputs()[0].name
+            self.providers = self.session.get_providers()
+            self.gpu_fallback = reason
+            return self.session.run(None, {self.input_name: tensor})
+
     def _target_size(self, h: int, w: int):
         size = int(self.cfg["size"])
         if not self.cfg.get("dynamic"):

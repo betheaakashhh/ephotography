@@ -15,6 +15,7 @@ import { BatchQueue } from '../services/batch.js';
 import { SyncManager } from '../services/sync/index.js';
 import { engineCommand } from '../services/engine.js';
 import { EngineClient } from '../services/engine-client.js';
+import { ModelManager } from '../services/models.js';
 import { signRequest, presignUrl, EMPTY_SHA256 } from '../services/sync/sigv4.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -156,4 +157,35 @@ test('cloud sync between two PCs through a synced folder', { skip: !SAMPLES.leng
   await B.sync.sync();
   assert.equal(B.library.photos().length, 0, 'delete propagates');
   A.sync.dispose(); B.sync.dispose();
+});
+
+test('GPU fallback is remembered per model and sent to the engine', async () => {
+  const dir = path.join(tmp, 'models');
+  const registry = J('shared/models.json');
+  const bus = new EventEmitter();
+  const updates = [];
+  bus.on('models:update', (l) => updates.push(l));
+  const mm = new ModelManager({ dir, registry, engine, bus, log: quietLog });
+  const portrait = registry.models.find((m) => m.id === 'birefnet-portrait');
+  // engine reports the absolute path it was given (Windows may differ only in case)
+  const m = mm.blockGpu(path.join(dir, portrait.file), 'the graphics card ran out of memory');
+  assert.equal(m.id, 'birefnet-portrait');
+  assert.equal(mm.list().find((x) => x.id === 'birefnet-portrait').gpuBlocked, 'the graphics card ran out of memory');
+  assert.equal(mm.list().find((x) => x.id === 'birefnet-lite').gpuBlocked, null);
+  assert.equal(updates.length, 1);
+  assert.equal(mm.blockGpu(path.join(dir, 'unknown.onnx'), 'x'), null);
+
+  // survives a restart of the app
+  const again = new ModelManager({ dir, registry, engine, bus, log: quietLog });
+  assert.deepEqual(again.gpuBlockedPaths(), [path.join(dir, portrait.file)]);
+
+  // the engine accepts the list and reports it back
+  const r = await engine.call('engine.configure', { gpuBlocked: again.gpuBlockedPaths() });
+  assert.equal(r.gpuBlocked.length, 1);
+  assert.equal((await engine.call('engine.info')).system.gpuBlocked.length, 1);
+
+  // Retry GPU clears it
+  again.clearGpuBlock('birefnet-portrait');
+  assert.deepEqual(again.gpuBlockedPaths(), []);
+  assert.deepEqual((await engine.call('engine.configure', { gpuBlocked: [] })).gpuBlocked, []);
 });

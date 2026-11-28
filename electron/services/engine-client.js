@@ -58,7 +58,8 @@ export class EngineClient extends EventEmitter {
     this.ready.catch(() => {});
 
     readline.createInterface({ input: proc.stdout }).on('line', (line) => this._onLine(line));
-    readline.createInterface({ input: proc.stderr }).on('line', (line) => {
+    readline.createInterface({ input: proc.stderr }).on('line', (raw) => {
+      const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ''); // drop terminal colour codes (ONNX Runtime logs)
       if (/setPreferableTarget|^\s*$/.test(line)) return;
       this.opts.log?.(line);
       this.emit('stderr', line);

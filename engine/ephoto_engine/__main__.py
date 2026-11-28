@@ -21,6 +21,9 @@ from .rpc import Context, RpcError, Server  # noqa: E402
 
 server = Server(out=_PROTOCOL_OUT)
 
+# tell the app when a model had to move from GPU to CPU (it remembers this across restarts)
+runtime.on_gpu_fallback = lambda path, reason: server.notify("$/gpuFallback", {"path": path, "reason": reason})
+
 
 @server.method("engine.ping")
 def ping(p, ctx: Context):
@@ -38,6 +41,20 @@ def info(p, ctx: Context):
     }
 
 
+@server.method("engine.configure", heavy=True)
+def configure(p, ctx: Context):
+    """Runtime options from the app. gpuBlocked: model paths that must run on CPU."""
+    from . import segment
+
+    if "gpuBlocked" in p:
+        before = dict(runtime.GPU_BLOCKED)
+        runtime.set_gpu_blocked(p.get("gpuBlocked") or [])
+        if set(before) != set(runtime.GPU_BLOCKED):
+            segment._segmenters.clear()
+            runtime.SESSIONS.clear()
+    return {"gpuBlocked": sorted(runtime.GPU_BLOCKED)}
+
+
 @server.method("models.verify", heavy=True)
 def models_verify(p, ctx: Context):
     """Load a downloaded model and run one tiny inference (integrity check + warm-up)."""
@@ -49,7 +66,12 @@ def models_verify(p, ctx: Context):
 
     t = time.perf_counter()
     seg.warmup()
-    return {"ok": True, "providers": seg.providers, "warmupMs": round((time.perf_counter() - t) * 1000)}
+    return {
+        "ok": True,
+        "providers": seg.providers,
+        "warmupMs": round((time.perf_counter() - t) * 1000),
+        "gpuFallback": seg.gpu_fallback,
+    }
 
 
 @server.method("engine.warmup", heavy=True)
