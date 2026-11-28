@@ -1,5 +1,22 @@
 # ePhotography Studio
 
+<!-- readme-sync-bot:toc:start -->
+## Table of Contents
+
+- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
+- [Interface](#interface)
+- [Quick start (development)](#quick-start-development)
+- [Building installers](#building-installers)
+- [Tests](#tests)
+- [Project structure](#project-structure)
+- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
+- [Cloud (optional)](#cloud-optional)
+- [Troubleshooting](#troubleshooting)
+- [Usage](#usage)
+- [Tech Stack](#tech-stack)
+- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
+<!-- readme-sync-bot:toc:end -->
+
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -137,3 +154,50 @@ Then right-click a folder or photo and choose **Available in cloud**. Only those
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
+
+## Usage
+
+- `npm run dev` — `concurrently -k -n ui,app -c magenta,cyan \"vite --config renderer/vite.config.js\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"`
+
+- `npm run ui:demo` — `vite --config renderer/vite.config.js --open`
+- `npm run build:ui` — `vite build --config renderer/vite.config.js`
+- `npm run build:engine` — `node scripts/build-engine.mjs`
+- `npm run setup:engine` — `node scripts/build-engine.mjs --venv-only`
+- `npm run dist` — `npm run build && electron-builder`
+- `npm run dist:win` — `npm run build && electron-builder --win`
+- `npm run dist:mac` — `npm run build && electron-builder --mac`
+- `npm run dist:linux` — `npm run build && electron-builder --linux`
+- `npm run test` — `node --test shared/test/*.test.mjs electron/test/*.test.mjs`
+- `npm run test:engine` — `node engine/tests/e2e.mjs`
+- `npm run pin-models` — `node scripts/pin-model-hashes.mjs`
+- `npm run postinstall` — `electron-builder install-app-deps`
+
+## Tech Stack
+
+| Package | Version | Type |
+|---------|---------|------|
+| `@fontsource-variable/inter` | ^5.2.5 | dependency |
+| `@fontsource/jetbrains-mono` | ^5.2.5 | dependency |
+| `better-sqlite3` | ^12.2.0 | dependency |
+| `react` | ^19.1.0 | dependency |
+| `react-dom` | ^19.1.0 | dependency |
+| `react-icons` | ^5.5.0 | dependency |
+| `@vitejs/plugin-react` | ^4.6.0 | dev dependency |
+| `concurrently` | ^9.2.0 | dev dependency |
+| `cross-env` | ^7.0.3 | dev dependency |
+| `electron` | ^37.2.0 | dev dependency |
+| `electron-builder` | ^26.0.12 | dev dependency |
+| `vite` | ^7.0.4 | dev dependency |
+| `wait-on` | ^8.0.3 | dev dependency |
+
+<!-- readme-sync-bot:checklist:start -->
+## 📋 Recommended Sections Checklist
+
+_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
+
+- [ ] License
+- [ ] Author / Contact
+- [ ] Contributing Guidelines
+- [ ] Acknowledgements
+- [ ] Deployment
+<!-- readme-sync-bot:checklist:end -->
