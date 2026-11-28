@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "notes": "AI background-removal models. All are permissively licensed (MIT / Apache-2.0) and run 100% offline once downloaded. Pin sha256 values with scripts/pin-model-hashes.mjs before publishing a release. BRIA RMBG models are intentionally excluded (non-commercial licence).",
+  "default": "birefnet-portrait",
+  "models": [
+    {
+      "id": "birefnet-portrait",
+      "name": "BiRefNet Portrait",
+      "tier": "Best",
+      "kind": "birefnet",
+      "file": "BiRefNet-portrait-epoch_150.onnx",
+      "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-portrait-epoch_150.onnx",
+      "sizeMB": 930,
+      "sha256": null,
+      "license": "MIT",
+      "description": "Highest edge precision for people: individual hair strands, ears, glasses. Recommended for passport work. ~1–3 s per photo on CPU, much faster with a GPU."
+    },
+    {
+      "id": "birefnet-lite",
+      "name": "BiRefNet Lite",
+      "tier": "Balanced",
+      "kind": "birefnet",
+      "file": "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+      "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+      "sizeMB": 215,
+      "sha256": null,
+      "license": "MIT",
+      "description": "Smaller BiRefNet. Very clean edges, about 3x faster than Portrait. Good default on older laptops."
+    },
+    {
+      "id": "isnet-general",
+      "name": "IS-Net General",
+      "tier": "Balanced",
+      "kind": "isnet",
+      "file": "isnet-general-use.onnx",
+      "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+      "sizeMB": 170,
+      "sha256": null,
+      "license": "Apache-2.0",
+      "description": "General-purpose segmentation (people and objects)."
+    },
+    {
+      "id": "u2net-human",
+      "name": "U²-Net Human",
+      "tier": "Fast",
+      "kind": "u2net",
+      "file": "u2net_human_seg.onnx",
+      "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
+      "sizeMB": 168,
+      "sha256": null,
+      "license": "Apache-2.0",
+      "description": "The model the old web version used (via rembg). Fast, coarser edges - the refinement stage cleans most of it up."
+    },
+    {
+      "id": "modnet",
+      "name": "MODNet Portrait Matting",
+      "tier": "Fast",
+      "kind": "modnet",
+      "file": "modnet.onnx",
+      "url": "https://huggingface.co/Xenova/modnet/resolve/main/onnx/model.onnx",
+      "sizeMB": 25,
+      "sha256": null,
+      "license": "Apache-2.0",
+      "description": "Tiny portrait matting network (25 MB). Real-time on CPU. Best for plain studio backgrounds and very old PCs."
+    }
+  ]
+}

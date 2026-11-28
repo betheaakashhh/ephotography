@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "notes": "Photo paper sizes used by Indian studios. 4x6 (4R) is the default for passport prints (Epson L-series, Canon Selphy, HP photo printers); A4 glossy is common on regular inkjets. Margins default to 3 mm - set 0 for borderless printers.",
+  "papers": [
+    { "id": "4x6", "name": "4×6 in (4R / Postcard)", "w": 101.6, "h": 152.4, "default": true },
+    { "id": "5x7", "name": "5×7 in (5R)", "w": 127.0, "h": 177.8 },
+    { "id": "3.5x5", "name": "3.5×5 in (3R)", "w": 88.9, "h": 127.0 },
+    { "id": "6x8", "name": "6×8 in (6R)", "w": 152.4, "h": 203.2 },
+    { "id": "8x10", "name": "8×10 in (8R)", "w": 203.2, "h": 254.0 },
+    { "id": "8x12", "name": "8×12 in", "w": 203.2, "h": 304.8 },
+    { "id": "a4", "name": "A4 (210×297 mm)", "w": 210.0, "h": 297.0 },
+    { "id": "a5", "name": "A5 (148×210 mm)", "w": 148.0, "h": 210.0 },
+    { "id": "a6", "name": "A6 (105×148 mm)", "w": 105.0, "h": 148.0 },
+    { "id": "letter", "name": "US Letter", "w": 215.9, "h": 279.4 }
+  ],
+  "dpiOptions": [300, 360, 600, 720],
+  "dpiNotes": "300 DPI suits Canon/HP; Epson printers natively work at 360/720 DPI. 600 gives the sharpest result on any printer at the cost of larger files."
+}

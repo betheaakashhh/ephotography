@@ -1,0 +1,114 @@
+/* ePhotography Studio - design tokens (dark only).
+   Layering follows VS Code: activity bar darkest -> side bar -> editor -> overlays lightest.
+   Text pairs are checked for WCAG AA on their surfaces (fg 14.8:1, muted 6.6:1, subtle 4.6:1 on --bg-editor). */
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg-titlebar: #0f0f13;
+  --bg-activity: #0e0e12;
+  --bg-sidebar: #15151a;
+  --bg-editor: #1a1a20;
+  --bg-tabs: #121217;
+  --bg-tab-active: #1a1a20;
+  --bg-panel: #15151a;
+  --bg-statusbar: #0f0f13;
+  --bg-elevated: #22222a;
+  --bg-overlay: #26262f;
+  --bg-input: #101015;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.085);
+  --bg-stage: #121216;
+  --checker-a: #1d1d23;
+  --checker-b: #25252c;
+
+  --border: #26262e;
+  --border-strong: #363642;
+  --border-input: #33333e;
+
+  /* text */
+  --fg: #e7e7ec;
+  --fg-muted: #a6a6b3;
+  --fg-subtle: #8a8a98;
+  --fg-disabled: #5d5d68;
+
+  /* accent (overridden by [data-accent]) */
+  --accent: #8b5cf6;
+  --accent-strong: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --accent-ring: rgba(139, 92, 246, 0.55);
+  --accent-text: #b79cfb;
+
+  /* status */
+  --cyan: #22d3ee;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #60a5fa;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --info-soft: rgba(96, 165, 250, 0.14);
+
+  /* type */
+  --font-ui: 'Inter Variable', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'SF Mono', monospace;
+  --fs: 13px;
+  --fs-sm: 12px;
+  --fs-xs: 11px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+  --fs-2xl: 28px;
+  --lh: 1.45;
+
+  /* geometry */
+  --titlebar-h: 35px;
+  --statusbar-h: 22px;
+  --activity-w: 48px;
+  --tabs-h: 35px;
+  --row-h: 24px;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --shadow-pop: 0 10px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-photo: 0 6px 24px rgba(0, 0, 0, 0.45);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+}
+
+:root[data-density='comfortable'] {
+  --row-h: 28px;
+  --tabs-h: 38px;
+}
+
+:root[data-accent='cyan'] {
+  --accent: #22d3ee; --accent-strong: #0891b2; --accent-hover: #0e7490; --accent-soft: rgba(34, 211, 238, 0.14); --accent-ring: rgba(34, 211, 238, 0.5); --accent-text: #67e8f9;
+}
+:root[data-accent='blue'] {
+  --accent: #3b82f6; --accent-strong: #2563eb; --accent-hover: #1d4ed8; --accent-soft: rgba(59, 130, 246, 0.16); --accent-ring: rgba(59, 130, 246, 0.55); --accent-text: #93c5fd;
+}
+:root[data-accent='emerald'] {
+  --accent: #10b981; --accent-strong: #047857; --accent-hover: #065f46; --accent-soft: rgba(16, 185, 129, 0.15); --accent-ring: rgba(16, 185, 129, 0.5); --accent-text: #6ee7b7;
+}
+:root[data-accent='amber'] {
+  --accent: #f59e0b; --accent-strong: #b45309; --accent-hover: #92400e; --accent-soft: rgba(245, 158, 11, 0.15); --accent-ring: rgba(245, 158, 11, 0.5); --accent-text: #fcd34d;
+}
+:root[data-accent='rose'] {
+  --accent: #f43f5e; --accent-strong: #be123c; --accent-hover: #9f1239; --accent-soft: rgba(244, 63, 94, 0.15); --accent-ring: rgba(244, 63, 94, 0.5); --accent-text: #fda4af;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; }
+}
+:root[data-reduce-motion='true'] { --dur-fast: 0ms; --dur: 0ms; }

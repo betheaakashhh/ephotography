@@ -1,0 +1,129 @@
+{
+  "name": "ephotography-studio",
+  "productName": "ePhotography Studio",
+  "version": "2.0.0",
+  "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
+  "author": "betheaakashhh",
+  "license": "LICENSED",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n ui,app -c magenta,cyan \"vite --config renderer/vite.config.js\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "ui:demo": "vite --config renderer/vite.config.js --open",
+    "build:ui": "vite build --config renderer/vite.config.js",
+    "build:engine": "node scripts/build-engine.mjs",
+    "setup:engine": "node scripts/build-engine.mjs --venv-only",
+    "build": "npm run build:ui && npm run build:engine",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "test": "node --test shared/test/*.test.mjs electron/test/*.test.mjs",
+    "test:engine": "node engine/tests/e2e.mjs",
+    "pin-models": "node scripts/pin-model-hashes.mjs",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "better-sqlite3": "^12.2.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-icons": "^5.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.6.0",
+    "concurrently": "^9.2.0",
+    "cross-env": "^7.0.3",
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12",
+    "vite": "^7.0.4",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "in.ephotography.studio",
+    "productName": "ePhotography Studio",
+    "copyright": "Copyright © 2026 ePhotography",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "shared/**",
+      "renderer/dist/**",
+      "build/icon.png",
+      "package.json",
+      "!**/test/**",
+      "!**/*.test.mjs"
+    ],
+    "extraResources": [
+      {
+        "from": "engine/dist/ephoto-engine",
+        "to": "engine",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp",
+          "heic"
+        ],
+        "name": "Photo",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ePhotography Studio",
+      "artifactName": "ePhotography-Studio-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.photography",
+      "icon": "build/icon.png"
+    },
+    "dmg": {
+      "artifactName": "ePhotography-Studio-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Graphics",
+      "icon": "build/icon.png",
+      "maintainer": "betheaakashhh"
+    }
+  }
+}

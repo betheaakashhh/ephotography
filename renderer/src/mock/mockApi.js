@@ -1,0 +1,633 @@
+// In-browser demo backend. Used only when the UI runs outside Electron (vite dev
+// in a browser, design reviews, screenshots). Mirrors the shapes returned by
+// electron/ipc.js closely enough to exercise every screen.
+//
+// Real sample photos can be injected with window.__EPHOTO_DEMO__ = { samples: [...] };
+// otherwise synthetic illustrated portraits are generated.
+import { layoutSheet } from '../../../shared/layout.js';
+import modelsFile from '../../../shared/models.json';
+import papersFile from '../../../shared/papers.json';
+import { defaultSettings } from '../../../shared/settings-schema.js';
+import specsFile from '../../../shared/specs.json';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now();
+let seq = 1;
+const newId = () => `demo${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// ---------------------------------------------------------- synthetic people
+function person({ bg, skin, hair, shirt, tilt = 0, mask = false, transparent = false, long = false }) {
+  const W = 800;
+  const H = 1000;
+  const f = (c) => (mask ? '#fff' : c);
+  const back = mask ? '<rect width="800" height="1000" fill="#000"/>' : transparent ? '' : `<defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg[0]}"/><stop offset="1" stop-color="${bg[1]}"/></linearGradient></defs><rect width="800" height="1000" fill="url(#w)"/><rect x="560" y="40" width="160" height="220" rx="6" fill="rgba(0,0,0,.06)"/>`;
+  const face = mask
+    ? ''
+    : `<ellipse cx="345" cy="385" rx="17" ry="10" fill="#fff"/><ellipse cx="455" cy="385" rx="17" ry="10" fill="#fff"/>
+       <circle cx="345" cy="386" r="8" fill="#2a1a12"/><circle cx="455" cy="386" r="8" fill="#2a1a12"/>
+       <path d="M318 350q27-14 54 0M428 350q27-14 54 0" stroke="${hair}" stroke-width="9" fill="none" stroke-linecap="round"/>
+       <path d="M400 395l-14 62q14 9 28 0" stroke="rgba(0,0,0,.18)" stroke-width="5" fill="none" stroke-linecap="round"/>
+       <path d="M360 508q40 18 80 0" stroke="#8a3b3b" stroke-width="8" fill="none" stroke-linecap="round"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${back}
+    <g transform="rotate(${tilt} 400 420)">
+      ${long ? `<path d="M235 360q-10 330 40 470h250q50-140 40-470z" fill="${f(hair)}"/>` : ''}
+      <path d="M80 1000q20-240 270-300h100q250 60 270 300z" fill="${f(shirt)}"/>
+      <rect x="345" y="560" width="110" height="170" rx="40" fill="${f(skin)}"/>
+      <path d="M350 700l50 70 50-70" fill="${mask ? '#fff' : 'rgba(0,0,0,.12)'}"/>
+      <ellipse cx="250" cy="410" rx="22" ry="44" fill="${f(skin)}"/><ellipse cx="550" cy="410" rx="22" ry="44" fill="${f(skin)}"/>
+      <ellipse cx="400" cy="345" rx="168" ry="185" fill="${f(hair)}"/>
+      <ellipse cx="400" cy="410" rx="150" ry="188" fill="${f(skin)}"/>
+      <path d="M248 330q20-150 152-160q132 10 152 160q-60-70-152-70t-152 70z" fill="${f(hair)}"/>
+      ${face}
+    </g></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+const PEOPLE = [
+  { name: 'IMG_2041.jpg', customer: 'Priya Sharma', bg: ['#c9b79c', '#a99878'], skin: '#d9a47e', hair: '#1d1410', shirt: '#7b2d43', tilt: -4, long: true },
+  { name: 'IMG_2042.jpg', customer: 'Rahul Verma', bg: ['#8fa3a8', '#6c8086'], skin: '#b77b55', hair: '#16100c', shirt: '#2f4d7a', tilt: 2 },
+  { name: 'DSC_0193.jpg', customer: 'Ananya Iyer', bg: ['#d6d3cc', '#b9b4aa'], skin: '#c58c63', hair: '#20150f', shirt: '#1f7a6b', tilt: 0, long: true },
+  { name: 'DSC_0194.jpg', customer: 'Mohammed Arif', bg: ['#a7a08f', '#857e6d'], skin: '#a86f4a', hair: '#0f0b09', shirt: '#e8e2d4', tilt: 3 },
+  { name: 'WA0007.jpg', customer: 'Kavya Nair', bg: ['#9db2c7', '#7890a8'], skin: '#d29a72', hair: '#2a1b12', shirt: '#b8572e', tilt: -2, long: true },
+  { name: 'WA0008.jpg', customer: 'Arjun Singh', bg: ['#bfae94', '#9d8c72'], skin: '#c08259', hair: '#1a120d', shirt: '#3c3c46', tilt: 1 },
+];
+
+function syntheticSample(p, i) {
+  const t = p.tilt;
+  const r = (t * Math.PI) / 180;
+  // rotate eye midpoint (400,385) about (400,420)
+  const ex = 400 - Math.sin(r) * -35;
+  const ey = 420 + Math.cos(r) * -35;
+  return {
+    name: p.name,
+    customer: p.customer,
+    width: 800,
+    height: 1000,
+    original: person(p),
+    work: person(p),
+    cutout: person({ ...p, transparent: true }),
+    mask: person({ ...p, mask: true }),
+    thumb: person({ ...p, transparent: true }),
+    face: { box: [250, 222, 300, 376], eyeY: ey, cx: ex, mouthY: 508, chinY: 598 + Math.abs(t) * 0.5, crownY: 160, crownSource: 'mask', roll: t, score: 0.97 - i * 0.01 },
+    work_size: { width: 800, height: 1000 },
+  };
+}
+
+// ------------------------------------------------------------------- state
+export function createMockApi() {
+  const listeners = new Map();
+  const emit = (ev, payload) => {
+    listeners.get(ev)?.forEach((fn) => fn(payload));
+  };
+  const injected = (typeof window !== 'undefined' && window.__EPHOTO_DEMO__) || {};
+  const samples = injected.samples?.length ? injected.samples : PEOPLE.map(syntheticSample);
+
+  const settings = { ...defaultSettings(), 'profile.studioName': 'Demo Photo Studio', 'profile.ownerName': 'Studio Owner', 'profile.phone': '+91 98765 43210', ...(injected.settings || {}) };
+  const specs = specsFile.specs.map((s) => ({ ...s, builtin: true }));
+  const spec = (id) => specs.find((s) => s.id === id) || specs[0];
+  const t0 = now() - 1000 * 60 * 60 * 3;
+  const folders = [
+    { id: 'f1', name: 'Walk-in customers', parentId: null, cloud: false, createdAt: t0, updatedAt: t0 },
+    { id: 'f2', name: 'DPS School ID - Class 8', parentId: null, cloud: true, createdAt: t0, updatedAt: t0 },
+    { id: 'f3', name: 'Sharma family', parentId: null, cloud: false, createdAt: t0, updatedAt: t0 },
+  ];
+  const photos = new Map();
+  const sheets = new Map();
+  const jobs = [];
+  const logs = [];
+  let paused = false;
+  let pumping = false;
+  const models = modelsFile.models.map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0 }));
+  const sync = { provider: 'folder', configured: true, syncing: false, lastSync: now() - 1000 * 60 * 12, error: null, pending: 2, remote: 'Google Drive/ephotography' };
+  settings['cloud.provider'] = 'folder';
+  settings['cloud.folderPath'] = 'G:\\My Drive';
+
+  const log = (message, level = 'info', source = 'app') => {
+    const e = { t: now(), level, source, message };
+    logs.push(e);
+    emit('log', e);
+  };
+  [
+    ['Library at C:\\Users\\Studio\\AppData\\Roaming\\ePhotography Studio\\library (better-sqlite3)'],
+    ['Engine 2.0.0 ready in 1840 ms · 6 cores · GPU: DmlExecutionProvider'],
+    ['Model birefnet-portrait preloaded (DmlExecutionProvider, 912 ms)'],
+    ['YuNet face detector loaded', 'info', 'engine'],
+    ['Synced 14 items to Google Drive/ephotography', 'info', 'sync'],
+  ].forEach(([m, l, s]) => log(m, l, s));
+
+  function editFor(p) {
+    const st = p.edit || {};
+    const sp = spec(st.specId || settings['photo.defaultSpec']);
+    return {
+      specId: sp.id,
+      background: st.background || { type: 'solid', color: settings['photo.defaultBackground'] || '#FFFFFF' },
+      crop: { headScale: 1, offsetX: 0, offsetY: 0, rotate: 0, straighten: settings['photo.autoStraighten'], ...(st.crop || {}) },
+      adjust: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, ...(st.adjust || {}) },
+      caption: { enabled: !!sp.captionDefault, name: p.customer || p.name.replace(/\.[^.]+$/, ''), date: new Date(p.createdAt).toLocaleDateString('en-GB'), heightRatio: 0.16, ...(st.caption || {}) },
+      copies: st.copies || settings['batch.copies'] || 8,
+    };
+  }
+  function dto(p) {
+    const done = p.status === 'done';
+    return {
+      id: p.id,
+      folderId: p.folderId,
+      name: p.name,
+      customer: p.customer || '',
+      phone: p.phone || '',
+      notes: p.notes || '',
+      status: p.status,
+      error: p.error || null,
+      width: p.sample.width,
+      height: p.sample.height,
+      model: done ? p.model : null,
+      hash: p.id,
+      result: done
+        ? {
+            face: p.sample.face,
+            work: p.sample.work_size || { width: p.sample.width, height: p.sample.height },
+            warnings: p.sample.warnings || [],
+            model: { id: p.model },
+            providers: ['DmlExecutionProvider'],
+            timings: p.timings,
+          }
+        : null,
+      edit: editFor(p),
+      cloud: !!p.cloud,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+      urls: {
+        original: p.sample.original,
+        thumb: done ? p.sample.thumb : p.sample.original,
+        work: done ? p.sample.work : null,
+        cutout: done ? p.sample.cutout : null,
+        mask: done ? p.sample.mask : null,
+        final: null,
+      },
+    };
+  }
+
+  function addPhoto(sample, folderId, status = 'done', when = now()) {
+    const id = newId();
+    photos.set(id, {
+      id,
+      folderId,
+      name: sample.name,
+      customer: sample.customer || '',
+      phone: '',
+      notes: '',
+      sample,
+      status,
+      model: 'birefnet-portrait',
+      timings: { total: 940 + Math.round(Math.random() * 600), face: 18, segment: 610, refine: 120, decontaminate: 140 },
+      cloud: folderId === 'f2',
+      createdAt: when,
+      updatedAt: when,
+      edit: null,
+    });
+    return id;
+  }
+
+  // seed library
+  const folderFor = ['f1', 'f2', 'f3', 'f3', 'f2', 'f1'];
+  samples.forEach((s, i) => addPhoto(s, injected.samples?.length ? folderFor[i % 3] : folderFor[i], 'done', t0 + i * 60000 * 7));
+  if (!injected.noQueue) {
+    // two more in flight to show the queue
+    const a = addPhoto({ ...samples[1 % samples.length], name: 'IMG_3101.jpg' }, 'f2', 'processing', now() - 4000);
+    const b = addPhoto({ ...samples[4 % samples.length], name: 'IMG_3102.jpg' }, 'f2', 'queued', now() - 3000);
+    jobs.push({ id: 'j0', name: 'DPS School ID - Class 8', status: 'done', total: 24, done: 23, failed: 1, createdAt: t0, updatedAt: t0 + 60000, items: [] });
+    startJob([a, b], 'Import of 2', true);
+  }
+  {
+    const ids = [...photos.keys()];
+    const sid = 's1';
+    const items = [{ photoId: ids[0], copies: 8 }];
+    sheets.set(sid, makeSheet({ id: sid, name: 'Priya Sharma', customer: 'Priya Sharma', paperId: '4x6', dpi: 300, items }, t0 + 120000));
+    sheets.get(sid).printedCount = 1;
+    const items2 = [{ photoId: ids[1 % ids.length], copies: 4 }, { photoId: ids[2 % ids.length], copies: 4 }];
+    sheets.set('s2', makeSheet({ id: 's2', name: 'Iyer + Arif (visa)', paperId: '4x6', dpi: 300, items: items2 }, t0 + 300000));
+  }
+
+  function computeLayout(paperId, options, items) {
+    const paper = papersFile.papers.find((p) => p.id === paperId) || papersFile.papers[0];
+    const lay = items.map((it) => {
+      const p = photos.get(it.photoId);
+      const sp = spec(p ? editFor(p).specId : settings['photo.defaultSpec']);
+      return { w: sp.widthMm, h: sp.heightMm, copies: it.copies, photoId: it.photoId };
+    });
+    return layoutSheet({ paper, items: lay, margin: options.margin, gap: options.gap, orientation: options.orientation, align: options.align });
+  }
+  function sheetDefaults() {
+    return { margin: settings['print.margin'], gap: settings['print.gap'], cutGuides: settings['print.cutGuides'], align: settings['print.align'], orientation: 'auto', footer: settings['print.footer'] };
+  }
+  function makeSheet(data, t = now()) {
+    const options = { ...sheetDefaults(), ...(data.options || {}) };
+    const items = (data.items || []).filter((it) => it.photoId && it.copies > 0);
+    const layout = computeLayout(data.paperId || settings['print.paper'], options, items);
+    return {
+      id: data.id,
+      folderId: data.folderId || null,
+      name: data.name || `Sheet ${new Date(t).toLocaleDateString('en-IN')}`,
+      customer: data.customer || '',
+      paperId: data.paperId || settings['print.paper'],
+      dpi: Number(data.dpi || settings['print.dpi']),
+      options,
+      items,
+      layout,
+      files: null,
+      amount: settings['profile.pricePerSheet'] ? settings['profile.pricePerSheet'] * Math.max(1, layout.pages.length) : null,
+      printedCount: 0,
+      cloud: false,
+      createdAt: data.createdAt || t,
+      updatedAt: t,
+    };
+  }
+
+  // ------------------------------------------------------------- batch sim
+  function summary() {
+    const active = jobs.filter((j) => ['queued', 'running', 'paused'].includes(j.status));
+    const items = active.flatMap((j) => j.items);
+    const cur = items.find((i) => i.status === 'running');
+    return { queued: items.filter((i) => i.status === 'queued').length, running: cur ? 1 : 0, failed: items.filter((i) => i.status === 'error').length, paused, current: cur?.name || null, progress: cur?.progress || 0 };
+  }
+  function startJob(ids, name, slow = false) {
+    const job = {
+      id: newId(),
+      name,
+      status: 'queued',
+      total: ids.length,
+      done: 0,
+      failed: 0,
+      createdAt: now(),
+      updatedAt: now(),
+      items: ids.map((id) => ({ id: newId(), photoId: id, name: photos.get(id).name, status: 'queued', error: null, attempts: 0, ms: null, progress: 0 })),
+      slow,
+    };
+    for (const id of ids) {
+      const p = photos.get(id);
+      p.status = 'queued';
+      emit('photo:updated', id);
+    }
+    jobs.unshift(job);
+    emit('batch:update', summary());
+    pump();
+    return job;
+  }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (;;) {
+        if (paused) break;
+        const job = jobs.find((j) => (j.status === 'queued' || j.status === 'running') && j.items.some((i) => i.status === 'queued'));
+        if (!job) break;
+        job.status = 'running';
+        const item = job.items.find((i) => i.status === 'queued');
+        const p = photos.get(item.photoId);
+        item.status = 'running';
+        p.status = 'processing';
+        emit('photo:updated', p.id);
+        const steps = job.slow ? 60 : 14;
+        const t = now();
+        for (let s = 1; s <= steps; s++) {
+          await wait(job.slow ? 250 : 70);
+          item.progress = Math.round((s / steps) * 100);
+          emit('batch:update', summary());
+          if (job.status === 'cancelled') break;
+        }
+        if (job.status === 'cancelled') continue;
+        item.status = 'done';
+        item.ms = now() - t;
+        job.done++;
+        p.status = 'done';
+        p.updatedAt = now();
+        emit('photo:updated', p.id);
+        log(`Processed ${p.name} in ${item.ms} ms (birefnet-portrait, DirectML)`, 'info', 'engine');
+        if (!job.items.some((i) => i.status === 'queued' || i.status === 'running')) {
+          job.status = 'done';
+          emit('notify', { level: 'info', message: `${job.name}: ${job.done} done` });
+        }
+        emit('batch:update', summary());
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+
+  function changed() {
+    emit('library:changed');
+  }
+  const findPhoto = (id) => {
+    const p = photos.get(id);
+    if (!p) throw new Error('Photo not found');
+    return p;
+  };
+
+  // ------------------------------------------------------------- handlers
+  const api = {
+    'app.bootstrap': () => ({
+      version: '2.0.0',
+      platform: 'win32',
+      settings: { ...settings, 'cloud.s3.secretAccessKey': settings['cloud.s3.secretAccessKey'] ? '••••••••' : '' },
+      specs,
+      backgrounds: specsFile.backgrounds,
+      papers: papersFile.papers,
+      dpiOptions: papersFile.dpiOptions,
+      models,
+      folders: api['folders.list'](),
+      stats: api['app.stats'](),
+      batch: summary(),
+      sync: { ...sync },
+      engine: { state: 'ready', info: { version: '2.0.0', system: { platform: 'Windows', cores: 6, logicalCores: 12, gpu: true, providers: ['DmlExecutionProvider', 'CPUExecutionProvider'], onnxruntime: '1.23.2' }, faceModel: true, heif: true } },
+      dbDriver: 'better-sqlite3',
+      libraryRoot: 'C:\\Users\\Studio\\AppData\\Roaming\\ePhotography Studio\\library',
+      logs: logs.slice(),
+    }),
+    'app.stats': () => {
+      const all = [...photos.values()];
+      const day = new Date();
+      day.setHours(0, 0, 0, 0);
+      return {
+        photos: all.length,
+        processed: all.filter((p) => p.status === 'done').length,
+        sheets: sheets.size,
+        todayPhotos: all.filter((p) => p.createdAt >= day.getTime()).length,
+        todaySheets: [...sheets.values()].filter((s) => s.createdAt >= day.getTime()).length,
+        todayAmount: [...sheets.values()].filter((s) => s.printedCount).reduce((a, s) => a + (s.amount || 0), 0),
+        cloud: all.filter((p) => p.cloud).length,
+      };
+    },
+    'settings.set': (k, v) => {
+      settings[k] = v;
+      emit('settings:changed', { key: k, value: v });
+      return v;
+    },
+    'settings.setMany': (o) => Object.entries(o).forEach(([k, v]) => api['settings.set'](k, v)),
+    'settings.reset': (k) => api['settings.set'](k, defaultSettings()[k]),
+    'specs.list': () => specs,
+    'specs.save': (s) => {
+      const id = s.id || `custom-${newId()}`;
+      const i = specs.findIndex((x) => x.id === id);
+      const v = { ...s, id, group: 'Custom', builtin: false };
+      if (i >= 0) specs[i] = v;
+      else specs.push(v);
+      emit('specs:changed');
+      return v;
+    },
+    'specs.delete': (id) => {
+      const i = specs.findIndex((x) => x.id === id && !x.builtin);
+      if (i >= 0) specs.splice(i, 1);
+      emit('specs:changed');
+    },
+    'folders.list': () => folders.map((f) => ({ ...f, photoCount: [...photos.values()].filter((p) => p.folderId === f.id).length })),
+    'folders.create': (name, parentId = null) => {
+      const f = { id: newId(), name, parentId, cloud: false, createdAt: now(), updatedAt: now() };
+      folders.push(f);
+      changed();
+      return f;
+    },
+    'folders.rename': (id, name) => {
+      folders.find((f) => f.id === id).name = name;
+      changed();
+    },
+    'folders.move': (id, parentId) => {
+      folders.find((f) => f.id === id).parentId = parentId;
+      changed();
+    },
+    'folders.delete': (id) => {
+      folders.splice(
+        folders.findIndex((f) => f.id === id),
+        1,
+      );
+      for (const p of photos.values()) if (p.folderId === id) p.folderId = null;
+      changed();
+    },
+    'folders.setCloud': (id, on) => {
+      folders.find((f) => f.id === id).cloud = !!on;
+      for (const p of photos.values()) if (p.folderId === id) p.cloud = !!on;
+      changed();
+    },
+    'photos.list': ({ folderId, search = '', status = '' } = {}) =>
+      [...photos.values()]
+        .filter((p) => (folderId === undefined || p.folderId === folderId) && (!status || p.status === status) && (!search || (p.name + p.customer).toLowerCase().includes(search.toLowerCase())))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(dto),
+    'photos.get': (id) => (photos.has(id) ? dto(photos.get(id)) : null),
+    'photos.import': async (paths, folderId = null) => {
+      const ids = [];
+      for (const [i, path] of paths.entries()) {
+        await wait(60);
+        const s = samples[i % samples.length];
+        ids.push(addPhoto({ ...s, name: String(path).split(/[\\/]/).pop() }, folderId, 'new', now() + i));
+        emit('import:progress', { done: i + 1, total: paths.length });
+      }
+      changed();
+      if (settings['ai.autoProcess'] && ids.length) startJob(ids, `Import of ${ids.length}`);
+      return { ids, errors: [], total: paths.length };
+    },
+    'photos.update': (id, patch) => {
+      Object.assign(findPhoto(id), patch, { updatedAt: now() });
+      emit('photo:updated', id);
+      return dto(photos.get(id));
+    },
+    'photos.move': (ids, folderId) => {
+      ids.forEach((id) => (findPhoto(id).folderId = folderId));
+      changed();
+    },
+    'photos.delete': (ids) => {
+      ids.forEach((id) => photos.delete(id));
+      changed();
+    },
+    'photos.setCloud': (ids, on) => ids.forEach((id) => (findPhoto(id).cloud = !!on)),
+    'photos.saveEdit': (id, edit) => {
+      const p = findPhoto(id);
+      p.edit = { ...(p.edit || {}), ...edit };
+      p.updatedAt = now();
+      return dto(p);
+    },
+    'photos.process': (ids, opts = {}) => startJob(ids, opts.name || `Batch of ${ids.length}`).id,
+    'photos.compose': async (id) => {
+      await wait(120);
+      return dto(findPhoto(id));
+    },
+    'photos.saveMask': async (id) => {
+      await wait(400);
+      log(`Mask touch-up saved for ${findPhoto(id).name}`, 'info', 'engine');
+      return dto(findPhoto(id));
+    },
+    'photos.export': async (id) => {
+      await wait(300);
+      return { path: `C:\\Users\\Studio\\Documents\\${findPhoto(id).name.replace(/\.\w+$/, '')}_print.jpg` };
+    },
+    'photos.exportDigital': async (id) => {
+      await wait(300);
+      return { path: `C:\\Users\\Studio\\Documents\\${findPhoto(id).name.replace(/\.\w+$/, '')}_upload.jpg`, kb: 118, width: 630, height: 810, quality: 92 };
+    },
+    'photos.exportCutout': async () => ({ path: 'C:\\Users\\Studio\\Documents\\cutout.png' }),
+    'sheets.list': () => [...sheets.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    'sheets.get': (id) => sheets.get(id) || null,
+    'sheets.save': (data) => {
+      const id = data.id || newId();
+      const prev = sheets.get(id);
+      const s = makeSheet({ ...prev, ...data, id, createdAt: prev?.createdAt });
+      s.printedCount = prev?.printedCount || 0;
+      sheets.set(id, s);
+      emit('sheets:changed', id);
+      return s;
+    },
+    'sheets.render': async (id) => {
+      for (let pct = 0; pct <= 100; pct += 20) {
+        emit('sheet:progress', { id, stage: 'render', pct });
+        await wait(90);
+      }
+      return sheets.get(id);
+    },
+    'sheets.delete': (id) => {
+      sheets.delete(id);
+      emit('sheets:changed', id);
+    },
+    'sheets.setCloud': (id, on) => {
+      sheets.get(id).cloud = !!on;
+      emit('sheets:changed', id);
+    },
+    'sheets.print': async (id, opts = {}) => {
+      await api['sheets.render'](id);
+      const s = sheets.get(id);
+      s.printedCount += opts.copies || 1;
+      emit('sheets:changed', id);
+      log(`Printed "${s.name}" on ${opts.printer || settings['print.printer'] || 'EPSON L3250 Series'} (${s.layout.pages.length} page, 100% scale)`, 'info', 'print');
+      return { ok: true, printer: opts.printer || 'EPSON L3250 Series', pages: s.layout.pages.length };
+    },
+    'sheets.exportPdf': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.pdf` }),
+    'sheets.exportJpg': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.jpg`, pages: 1 }),
+    'batch.jobs': () => jobs.map(({ slow, ...j }) => ({ ...j, items: j.items.map((i) => ({ ...i })) })),
+    'batch.summary': summary,
+    'batch.pause': (jobId) => {
+      if (!jobId) paused = true;
+      else jobs.find((j) => j.id === jobId).status = 'paused';
+      emit('batch:update', summary());
+    },
+    'batch.resume': (jobId) => {
+      if (!jobId) paused = false;
+      else jobs.find((j) => j.id === jobId).status = 'queued';
+      emit('batch:update', summary());
+      pump();
+    },
+    'batch.cancel': (jobId) => {
+      const j = jobs.find((x) => x.id === jobId);
+      j.status = 'cancelled';
+      j.items.forEach((i) => {
+        if (i.status === 'queued') {
+          i.status = 'cancelled';
+          const p = photos.get(i.photoId);
+          if (p) p.status = 'new';
+        }
+      });
+      changed();
+      emit('batch:update', summary());
+    },
+    'batch.retry': () => emit('batch:update', summary()),
+    'batch.clear': () => {
+      for (let i = jobs.length - 1; i >= 0; i--) if (['done', 'cancelled'].includes(jobs[i].status)) jobs.splice(i, 1);
+      emit('batch:update', summary());
+    },
+    'models.list': () => models.map((m) => ({ ...m })),
+    'models.download': (id) => {
+      const m = models.find((x) => x.id === id);
+      m.downloading = true;
+      m.received = 0;
+      const tick = setInterval(() => {
+        m.received = Math.min(m.total, m.received + m.total / 40);
+        m.speed = 8.4 * 1048576;
+        emit('models:update', api['models.list']());
+        if (m.received >= m.total || !m.downloading) {
+          clearInterval(tick);
+          if (m.downloading) {
+            m.downloading = false;
+            m.installed = true;
+            emit('notify', { level: 'info', message: `${m.name} installed` });
+            emit('models:update', api['models.list']());
+          }
+        }
+      }, 150);
+      return true;
+    },
+    'models.cancel': (id) => {
+      models.find((x) => x.id === id).downloading = false;
+      emit('models:update', api['models.list']());
+    },
+    'models.remove': (id) => {
+      models.find((x) => x.id === id).installed = false;
+      emit('models:update', api['models.list']());
+    },
+    'models.verify': async () => ({ ok: true, providers: ['DmlExecutionProvider'], warmupMs: 900 }),
+    'models.import': async () => api['models.list'](),
+    'print.printers': () => [
+      { name: 'EPSON L3250 Series', displayName: 'EPSON L3250 Series', isDefault: true },
+      { name: 'Canon SELPHY CP1500', displayName: 'Canon SELPHY CP1500', isDefault: false },
+      { name: 'HP Smart Tank 580', displayName: 'HP Smart Tank 580', isDefault: false },
+      { name: 'Microsoft Print to PDF', displayName: 'Microsoft Print to PDF', isDefault: false },
+    ],
+    'print.calibration': async () => ({ ok: true }),
+    'sync.status': () => ({ ...sync }),
+    'sync.now': async () => {
+      sync.syncing = true;
+      emit('sync:update', { ...sync });
+      await wait(900);
+      sync.syncing = false;
+      sync.pending = 0;
+      sync.lastSync = now();
+      emit('sync:update', { ...sync });
+      log('Sync complete · 2 up, 0 down', 'info', 'sync');
+      return { ...sync, stats: { pushed: 2, pulled: 0 } };
+    },
+    'sync.test': async () => ({ ok: true, message: 'Folder is writable' }),
+    'sync.share': async () => ({ url: 'https://example-bucket.r2.cloudflarestorage.com/ephotography/files/sheet.pdf?X-Amz-Expires=259200', expiresHours: 72 }),
+    'sync.cleanup': async () => ({ removed: 0 }),
+    'engine.info': () => api['app.bootstrap']().engine.info,
+    'engine.restart': async () => {
+      emit('engine:state', { state: 'starting' });
+      await wait(800);
+      emit('engine:state', { state: 'ready' });
+      return true;
+    },
+    'dialog.importImages': () => ['C:\\Photos\\IMG_3001.jpg', 'C:\\Photos\\IMG_3002.jpg', 'C:\\Photos\\IMG_3003.jpg'],
+    'dialog.pickFolder': () => 'C:\\Users\\Studio\\Pictures',
+    'shell.reveal': () => true,
+    'shell.openPath': () => true,
+    'shell.openExternal': (url) => window.open(url, '_blank', 'noopener'),
+    'shell.openLibrary': () => true,
+    'shell.openLogs': () => true,
+    'clipboard.writeText': (t) => navigator.clipboard?.writeText(t).catch(() => {}),
+    'logs.recent': () => logs.slice(),
+    'win.minimize': () => {},
+    'win.maximize': () => false,
+    'win.close': () => {},
+    'win.isMaximized': () => false,
+    'win.toggleDevTools': () => {},
+    'win.reload': () => location.reload(),
+    'win.zoom': () => {},
+  };
+
+  return {
+    platform: 'win32',
+    demo: true,
+    async invoke(method, ...args) {
+      const fn = api[method];
+      if (!fn) throw new Error(`Demo backend: ${method} not implemented`);
+      await wait(8);
+      return structuredCloneSafe(await fn(...args));
+    },
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return () => listeners.get(event)?.delete(fn);
+    },
+    pathForFile: (f) => f.name,
+  };
+}
+
+function structuredCloneSafe(v) {
+  if (v === undefined || v === null || typeof v !== 'object') return v;
+  return JSON.parse(JSON.stringify(v));
+}

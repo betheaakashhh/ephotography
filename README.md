@@ -1,0 +1,139 @@
+# ePhotography Studio
+
+ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
+
+It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
+
+---
+
+## What's new compared with the web version
+
+| | Web version | Studio desktop app |
+|---|---|---|
+| Background removal | rembg `u2net_human_seg` at 320 px | Choice of BiRefNet Portrait (best hair), BiRefNet Lite, IS-Net, U²-Net or MODNet. Runs on a head-and-shoulders crop at up to 1500 px head height, then guided-filter edge refinement and Blur-Fusion colour decontamination (no halo). Brush touch-up for the last 1 %. |
+| Speed | Whole 12–24 MP photo through the network on a server | Face found first, then only the head region is processed. GPU via DirectML on any Windows DX12 GPU. Model stays loaded. Batch overlaps AI and compositing. |
+| Crop | Fixed resize | Face landmarks give crown, chin, eyes and tilt. Auto-straighten. Head size per official spec. Live guides and compliance warnings. |
+| Sizes | Passport only | India passport (ICAO 2025), visa/OCI 2×2 in, PAN, stamp, exam forms, plus Schengen/UK/US/UAE/Canada/China. Custom sizes in Settings. |
+| Background | White | Any colour, gradients, transparent PNG, or keep the original. Spec warnings, e.g. "Passport needs white". |
+| Sheets | 3/6/9/12 fixed | Any count on any paper, mixed sizes and people on one sheet, multi-page. Paper suggestions, cut lines or crop marks, 300/360/600/720 DPI, JPG + PDF. |
+| Printing | Download, then print from another app | Direct print at 100 % scale with paper size set, plus a calibration page so 35×45 mm prints as 35×45 mm. |
+| Storage | MongoDB / server disk | Local SQLite library on your PC. Optional cloud sync per folder or photo (Google Drive/OneDrive/Dropbox folder, or S3-compatible such as Cloudflare R2). |
+| Many photos | One at a time | Persistent batch queue that survives restarts, with pause, resume and retry. Drop a whole folder. |
+
+## Interface
+
+The interface is a dark workbench in the style of VS Code:
+
+- **Activity bar**: Library, Queue, Print, Cloud and AI Models. **Account** and **Manage** (gear) sit at the bottom left, with popups for profile, today's stats, settings, accent colour, density, reduce motion and print calibration.
+- **Side bar**: folders and photos (drag to move, multi-select), batch queue, print sheets, cloud setup and models.
+- **Editor tabs** with preview behaviour (single-click previews, double-click pins), breadcrumbs, a **Photo editor** (Final, Cut-out brush, Original and Compare views) and a **Sheet editor** with a true-scale paper preview.
+- **Bottom panel**: Output log, Queue table and Problems.
+- **Status bar**: engine and GPU state, sync, batch progress, DPI and printer.
+- **Command palette** (`Ctrl+Shift+P`) and quick open (`Ctrl+E`). Every action is a command with a keyboard shortcut (`Ctrl+/` lists them).
+
+---
+
+## Quick start (development)
+
+Requirements: **Node.js 20.11+** and **Python 3.10–3.13**.
+
+```bash
+npm install                 # also rebuilds better-sqlite3 for Electron
+npm run setup:engine        # creates engine/.venv and installs numpy, opencv, onnxruntime...
+npm run dev                 # Vite dev server + Electron
+```
+
+On first launch, open **AI Models** in the activity bar and download **BiRefNet Portrait** (about 930 MB, once). On older laptops, use **BiRefNet Lite** (about 215 MB). Until a model is installed, the app uses the built-in *Classic* remover, which works on plain studio walls only.
+
+Preview the UI in a browser with demo data (no Electron or Python needed):
+
+```bash
+npm run ui:demo
+```
+
+## Building installers
+
+Build on the OS you are targeting. Python cannot be cross-compiled, so build the Windows installer on Windows.
+
+```bash
+npm run dist:win     # release/ePhotography-Studio-Setup-2.0.0.exe   (NSIS, choose install folder)
+npm run dist:mac     # release/ePhotography-Studio-2.0.0-<arch>.dmg
+npm run dist:linux   # release/*.AppImage and *.deb
+```
+
+`npm run dist` performs three steps:
+
+1. `build:ui`: Vite bundles the React UI into `renderer/dist`.
+2. `build:engine` (`scripts/build-engine.mjs`): creates `engine/.venv`, installs `engine/requirements.txt`, freezes the engine with PyInstaller (onedir) into `engine/dist/ephoto-engine/` and runs `--selftest`.
+3. electron-builder packages everything, with the engine placed under `resources/engine`.
+
+AI models are **not** bundled. Users download the one they want inside the app (25–930 MB each), which keeps the installer small. To install offline, copy the `.onnx` file on a USB stick and use **AI Models → Import from file**.
+
+Before publishing a release, pin the model checksums so downloads are verified:
+
+```bash
+npm run pin-models   # downloads each model once and writes sha256 into shared/models.json
+```
+
+## Tests
+
+```bash
+npm test             # crop maths, sheet layout, database, library, batch queue, cloud sync
+npm run test:engine  # end-to-end: real photo -> engine -> cut-out -> sheet (needs the venv)
+```
+
+---
+
+## Project structure
+
+```
+electron/            main process (ESM)
+  main.js            window, ephoto:// protocol, CSP, IPC
+  preload.cjs        sandboxed bridge -> window.ephoto
+  ipc.js             the API the UI calls (photos.*, sheets.*, batch.*, sync.*, models.*, print.*)
+  services/          db (SQLite), library, batch queue, engine client, models, print, settings, sync/
+renderer/            React 19 UI (Vite)
+  src/workbench/     title bar, activity bar, side bar, editor area, panel, status bar, overlays
+  src/editors/       Photo, Sheet, Welcome, Gallery, Settings, Models, Profile, Shortcuts
+  src/mock/          in-browser demo backend
+shared/              used by both UI and main: crop.js, layout.js, specs.json, papers.json, models.json, settings schema
+engine/              Python compute engine (stdio JSON-RPC)
+  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render
+  assets/            face_yunet.onnx (bundled, 300 KB)
+scripts/             build-engine.mjs, pin-model-hashes.mjs
+docs/                ARCHITECTURE.md, PRINTING_INDIA.md
+build/               app icon
+```
+
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md).
+
+## How background removal reaches remove.bg quality offline
+
+1. **Find the face** on a 640 px thumbnail with YuNet (about 5 ms).
+2. **Crop first, segment second.** Cut a generous head-and-shoulders region and scale it so the head is about 1000 px. The subject fills the network input, so edges are sharper, and the rest of the work runs on about 2 MP instead of 24 MP.
+3. **Segment** with the chosen ONNX model (BiRefNet Portrait is trained for human hair detail).
+4. **Refine.** A colour guided filter snaps the mask to real edges and recovers hair strands. Trimap clamping makes walls fully transparent and clothes fully opaque. Islands are removed and holes filled.
+5. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
+6. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
+
+Every model is MIT or Apache-2.0 licensed. BRIA RMBG is deliberately not included because its licence is non-commercial.
+
+## Cloud (optional)
+
+Everything is local by default. To make some work reachable from another PC or a phone:
+
+- **Synced folder**: point the app at a folder that Google Drive, OneDrive or Dropbox desktop already syncs. This costs nothing extra.
+- **S3-compatible**: Cloudflare R2 (generous free tier), Backblaze B2, AWS S3 or MinIO. Enter the endpoint, bucket and keys. The secret key is encrypted with the OS keychain (Electron `safeStorage`).
+
+Then right-click a folder or photo and choose **Available in cloud**. Only those items upload. Originals are content-addressed, so they never upload twice. **Share** creates a time-limited link to a sheet PDF (S3 only).
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "Processing engine failed to start" | In dev, run `npm run setup:engine`. In an installed app, reinstall, because antivirus software sometimes quarantines `resources/engine`. Check **Panel → Output**. |
+| Busy backgrounds leave clutter | Install an AI model (**AI Models**). *Classic* only handles plain walls. |
+| Slow on an old PC | Use BiRefNet Lite or MODNet, set **Settings → Working resolution** to Fast, and keep **Preload model** on. |
+| Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
+| GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
+| `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |

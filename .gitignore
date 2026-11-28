@@ -1,0 +1,10 @@
+node_modules/
+renderer/dist/
+release/
+engine/.venv/
+engine/build/
+engine/dist/
+__pycache__/
+*.pyc
+.DS_Store
+*.log

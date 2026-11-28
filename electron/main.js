@@ -1,0 +1,233 @@
+// Electron main process - wires the local services together.
+//
+//   renderer (React UI)  <--ipc 'rpc' / 'event'-->  main (this file)
+//                                                    ├─ SQLite library + batch queue
+//                                                    ├─ model downloads, printing, cloud sync
+//                                                    └─ Python engine (stdio JSON-RPC child process)
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session } from 'electron';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildApi } from './ipc.js';
+import { BatchQueue } from './services/batch.js';
+import { openDatabase } from './services/db.js';
+import { createEngine } from './services/engine.js';
+import { Library } from './services/library.js';
+import { Logger } from './services/logger.js';
+import { ModelManager } from './services/models.js';
+import { LibraryPaths } from './services/paths.js';
+import { PrintService } from './services/print.js';
+import { Settings } from './services/settings.js';
+import { SyncManager } from './services/sync/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appRoot = path.resolve(__dirname, '..');
+const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(appRoot, rel), 'utf8'));
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'ephoto', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+const bus = new EventEmitter();
+bus.setMaxListeners(50);
+let mainWindow = null;
+let ctx = null;
+
+function send(event, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('event', event, payload);
+}
+
+function filesFromArgv(argv) {
+  return argv.slice(1).filter((a) => !a.startsWith('-') && /\.(jpe?g|png|webp|heic|heif|bmp|tiff?)$/i.test(a) && fs.existsSync(a));
+}
+
+async function bootstrapServices() {
+  const userData = app.getPath('userData');
+  const log = new Logger(path.join(userData, 'logs'), bus);
+  const settings = new Settings(path.join(userData, 'settings.json'), safeStorage);
+  const libRoot = settings.get('library.location') || path.join(userData, 'library');
+  const paths = new LibraryPaths(libRoot);
+  const db = await openDatabase(path.join(paths.root, 'ephotography.db'));
+  log.info(`Library at ${paths.root} (${db.driver})`);
+
+  const specsFile = readJson('shared/specs.json');
+  const papers = readJson('shared/papers.json');
+  const registry = readJson('shared/models.json');
+
+  const engine = createEngine({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot }, log);
+  engine.on('state', (state) => {
+    send('engine:state', { state, info: ctx?.engineInfo || null });
+    if (state === 'crashed') log.error('Engine stopped unexpectedly - restarting');
+  });
+  engine.on('$/log', (p) => log[p.level === 'warn' ? 'warn' : 'info'](p.message, 'engine'));
+
+  const models = new ModelManager({ dir: path.join(userData, 'models'), registry, engine, bus, fetchImpl: (url, init) => net.fetch(url, init), log });
+  const library = new Library({ db, paths, engine, settings, models, specs: specsFile.specs, papers: papers.papers, bus, log });
+  const batch = new BatchQueue({ db, library, settings, bus, log });
+  const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
+  const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
+
+  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
+  ctx.restartEngine = async () => {
+    await engine.stop();
+    await startEngine();
+    return true;
+  };
+
+  settings.on('change', (key, value) => send('settings:changed', { key, value }));
+  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed']) {
+    bus.on(ev, (payload) => send(ev, payload));
+  }
+  return ctx;
+}
+
+async function startEngine() {
+  const { engine, log, settings, models } = ctx;
+  try {
+    const t = Date.now();
+    await engine.start();
+    ctx.engineInfo = await engine.call('engine.info');
+    const sys = ctx.engineInfo.system;
+    log.info(`Engine ${ctx.engineInfo.version} ready in ${Date.now() - t} ms · ${sys.cores} cores · ${sys.gpu ? 'GPU: ' + sys.providers.filter((p) => p !== 'CPUExecutionProvider').join(', ') : 'CPU only'}`);
+    send('engine:state', { state: engine.state, info: ctx.engineInfo });
+    if (settings.get('ai.preload')) {
+      const m = models.resolve(settings.get('ai.model'));
+      if (m) {
+        engine
+          .call('engine.warmup', { path: m.path, kind: m.kind, device: settings.get('ai.device') })
+          .then((r) => r.ok && log.info(`Model ${m.id} preloaded (${r.providers?.[0] || 'CPU'}, ${r.warmupMs} ms)`))
+          .catch((e) => log.warn(`Model preload failed: ${e.message}`));
+      }
+    }
+    ctx.batch.kick();
+  } catch (e) {
+    log.error(`Engine failed to start: ${e.message}`);
+    send('notify', { level: 'error', message: `Processing engine failed to start: ${e.message}` });
+  }
+}
+
+function createWindow() {
+  const isMac = process.platform === 'darwin';
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 980,
+    minHeight: 620,
+    show: false,
+    backgroundColor: '#121216',
+    title: 'ePhotography Studio',
+    frame: isMac,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    trafficLightPosition: { x: 12, y: 10 },
+    icon: path.join(appRoot, 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('maximize', () => send('win:maximized', true));
+  mainWindow.on('unmaximize', () => send('win:maximized', false));
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('http://localhost') && !url.startsWith('file://')) e.preventDefault();
+  });
+  if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  else mainWindow.loadFile(path.join(appRoot, 'renderer', 'dist', 'index.html'));
+}
+
+app.on('second-instance', (_e, argv) => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    const files = filesFromArgv(argv);
+    if (files.length) send('app:openFiles', files);
+  }
+});
+
+app.whenReady().then(async () => {
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
+
+  await bootstrapServices();
+
+  // ephoto://lib/<relative path> -> file inside the library (nothing outside it is reachable)
+  // CORS header so the editor canvas can read pixels (brush touch-up, live preview) without tainting.
+  protocol.handle('ephoto', async (req) => {
+    const u = new URL(req.url);
+    const rel = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+    const file = path.join(ctx.paths.root, rel);
+    if (u.host !== 'lib' || !ctx.paths.isInside(file) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+    const res = await net.fetch(pathToFileURL(file).href);
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.set('Cache-Control', 'no-cache');
+    const ext = path.extname(file).toLowerCase();
+    headers.set('Content-Type', { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.pdf': 'application/pdf' }[ext] || headers.get('Content-Type') || 'application/octet-stream');
+    return new Response(res.body, { status: res.status, headers });
+  });
+
+  // strict CSP for the UI (images only from our protocol / data / blob)
+  session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
+    cb({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [
+          "default-src 'self'; img-src 'self' ephoto: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ephoto: ws://localhost:*; script-src 'self'" + (process.env.VITE_DEV_SERVER_URL ? " 'unsafe-inline'" : ''),
+        ],
+      },
+    });
+  });
+
+  const api = buildApi(ctx);
+  ipcMain.handle('rpc', async (_e, method, ...args) => {
+    const fn = api[method];
+    if (!fn) throw new Error(`Unknown method ${method}`);
+    try {
+      return await fn(...args);
+    } catch (err) {
+      ctx.log.warn(`${method} failed: ${err.message}`);
+      throw err;
+    }
+  });
+
+  createWindow();
+  startEngine();
+
+  const initialFiles = filesFromArgv(process.argv);
+  if (initialFiles.length) mainWindow.webContents.once('did-finish-load', () => send('app:openFiles', initialFiles));
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+let quitting = false;
+app.on('before-quit', async (e) => {
+  if (quitting || !ctx) return;
+  e.preventDefault();
+  quitting = true;
+  try {
+    ctx.sync.dispose();
+    await Promise.race([ctx.engine.stop(), new Promise((r) => setTimeout(r, 3000))]);
+    ctx.db.close();
+  } finally {
+    app.quit();
+  }
+});

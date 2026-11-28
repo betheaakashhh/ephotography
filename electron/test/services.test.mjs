@@ -1,0 +1,159 @@
+// Integration tests for the main-process services (no Electron needed).
+// Uses node:sqlite and the real Python engine.  Run: node --test electron/test/
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { openDatabase } from '../services/db.js';
+import { LibraryPaths } from '../services/paths.js';
+import { Settings } from '../services/settings.js';
+import { Library } from '../services/library.js';
+import { BatchQueue } from '../services/batch.js';
+import { SyncManager } from '../services/sync/index.js';
+import { engineCommand } from '../services/engine.js';
+import { EngineClient } from '../services/engine-client.js';
+import { signRequest, presignUrl, EMPTY_SHA256 } from '../services/sync/sigv4.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const J = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+const specs = J('shared/specs.json');
+const papers = J('shared/papers.json');
+const SAMPLES = (process.env.SAMPLES || '').split(path.delimiter).filter(Boolean);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ephoto-test-'));
+const engine = new EngineClient({ ...engineCommand({ isPackaged: false, appRoot: root }), restart: false });
+const quietLog = { info() {}, warn() {}, error() {}, engine() {} };
+const noModels = { resolve: () => null, list: () => [] };
+
+async function makeStack(name) {
+  const dir = path.join(tmp, name);
+  const bus = new EventEmitter();
+  const settings = new Settings(path.join(dir, 'settings.json'));
+  const paths = new LibraryPaths(path.join(dir, 'library'));
+  const db = await openDatabase(path.join(paths.root, 'ephotography.db'), { preferNative: false });
+  const library = new Library({ db, paths, engine, settings, models: noModels, specs: specs.specs, papers: papers.papers, bus, log: quietLog });
+  const batch = new BatchQueue({ db, library, settings, bus, log: quietLog });
+  return { dir, bus, settings, paths, db, library, batch };
+}
+
+before(async () => { await engine.start(); });
+after(async () => { await engine.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test('SigV4 matches the AWS documentation example (GET object)', () => {
+  const h = signRequest({
+    method: 'GET', host: 'examplebucket.s3.amazonaws.com', path: '/test.txt', headers: { Range: 'bytes=0-9' },
+    payloadHash: EMPTY_SHA256, accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    region: 'us-east-1', date: new Date('2013-05-24T00:00:00Z'),
+  });
+  assert.match(h.authorization, /SignedHeaders=host;range;x-amz-content-sha256;x-amz-date/);
+  assert.match(h.authorization, /Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41$/);
+});
+
+test('SigV4 pre-signed URL matches the AWS documentation example', () => {
+  const url = presignUrl({ host: 'examplebucket.s3.amazonaws.com', path: '/test.txt', accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+    secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1', expires: 86400, date: new Date('2013-05-24T00:00:00Z') });
+  assert.match(url, /X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404$/);
+});
+
+test('settings validate and encrypt secrets', async () => {
+  const s = new Settings(path.join(tmp, 's.json'));
+  s.set('print.margin', 99);
+  assert.equal(s.get('print.margin'), 20, 'clamped to max');
+  s.set('cloud.s3.secretAccessKey', 'top-secret');
+  assert.equal(s.publicValues()['cloud.s3.secretAccessKey'], '••••••••');
+  assert.equal(s.get('cloud.s3.secretAccessKey'), 'top-secret');
+  assert.ok(!fs.readFileSync(path.join(tmp, 's.json'), 'utf8').includes('top-secret'));
+});
+
+test('library: folders, import, batch process, compose, sheet render', { skip: !SAMPLES.length && 'set SAMPLES' }, async () => {
+  const A = await makeStack('A');
+  const folder = A.library.createFolder('Sharma family');
+  const imp = await A.library.importFiles(SAMPLES, folder);
+  assert.equal(imp.ids.length, SAMPLES.length);
+  assert.equal(A.library.folders()[0].photoCount, SAMPLES.length);
+  // dedupe: importing the same file again re-uses the stored original
+  const again = await A.library.importFiles([SAMPLES[0]], folder);
+  const origDir = path.join(A.paths.root, 'originals');
+  const stored = fs.readdirSync(origDir).flatMap((d) => fs.readdirSync(path.join(origDir, d)));
+  assert.equal(stored.length, SAMPLES.length);
+
+  const done = new Promise((res) => A.bus.on('batch:update', (s) => { if (!A.batch.running && s.queued === 0 && s.running === 0) res(); }));
+  A.batch.enqueue([...imp.ids, ...again.ids], { compose: true });
+  await done;
+  const jobs = A.batch.jobs();
+  assert.equal(jobs[0].status, 'done');
+  assert.equal(jobs[0].done, SAMPLES.length + 1);
+  const twin = A.library.photo(again.ids[0]);
+  assert.equal(twin.status, 'done');
+  assert.ok(twin.result.reused, 'identical photo re-uses the earlier result instantly');
+
+  const p = A.library.photo(imp.ids[0]);
+  assert.ok(p.result.face, 'face measured');
+  A.library.saveEdit(p.id, { background: { type: 'solid', color: '#9CC9F0' }, specId: 'in-visa' });
+  const c = await A.library.composePhoto(p.id, { dpi: 300 });
+  assert.equal(c.width, 600); assert.equal(c.height, 600); // 2x2 in @ 300 DPI
+
+  A.library.saveEdit(p.id, { specId: 'in-passport' });
+  const sheet = A.library.saveSheet({ name: 'Order 1', paperId: '4x6', items: imp.ids.map((id) => ({ photoId: id, copies: 4 })) });
+  const rendered = await A.library.renderSheet(sheet.id);
+  assert.ok(fs.existsSync(A.paths.abs(rendered.files.pdf)));
+  assert.equal(rendered.files.pixelSize.join('x'), '1800x1200');
+  assert.equal(rendered.files.pages.length, 1, '2 people x 4 copies = one 4x6 sheet');
+  assert.ok(A.library.stats().sheets >= 1);
+});
+
+test('batch survives a restart (persistent queue)', async () => {
+  const B = await makeStack('restart');
+  B.batch.globalPause = true;
+  B.db.run(`INSERT INTO photos (id,name,original_hash,original_ext,status,created_at,updated_at) VALUES ('x1','a.jpg','h','.jpg','queued',1,1)`);
+  B.db.run(`INSERT INTO batch_jobs (id,name,status,options_json,total,created_at,updated_at) VALUES ('j1','t','running','{}',1,1,1)`);
+  B.db.run(`INSERT INTO batch_items (id,job_id,photo_id,position,status,updated_at) VALUES ('i1','j1','x1',0,'running',1)`);
+  const again = new BatchQueue({ db: B.db, library: B.library, settings: B.settings, bus: B.bus, log: quietLog });
+  again.globalPause = true;
+  assert.equal(B.db.get("SELECT status FROM batch_items WHERE id='i1'").status, 'queued');
+  assert.equal(again.summary().queued, 1);
+});
+
+test('cloud sync between two PCs through a synced folder', { skip: !SAMPLES.length && 'set SAMPLES' }, async () => {
+  const cloudDir = path.join(tmp, 'GoogleDrive');
+  const A = await makeStack('pcA');
+  const B = await makeStack('pcB');
+  for (const S of [A, B]) {
+    S.settings.set('cloud.provider', 'folder');
+    S.settings.set('cloud.folderPath', cloudDir);
+    S.settings.set('cloud.autoSync', false);
+    S.sync = new SyncManager({ db: S.db, paths: S.paths, settings: S.settings, bus: S.bus, log: quietLog });
+  }
+  const folder = A.library.createFolder('Cloud customers');
+  const local = A.library.createFolder('Private');
+  const imp = await A.library.importFiles([SAMPLES[0]], folder);
+  await A.library.importFiles([SAMPLES[1] || SAMPLES[0]], local);
+  await A.library.processPhoto(imp.ids[0]);
+  await A.library.composePhoto(imp.ids[0]);
+  A.library.setFolderCloud(folder, true);
+  const r1 = await A.sync.sync();
+  assert.ok(r1.stats.pushed >= 2, 'folder + photo pushed');
+  assert.equal(A.sync.status().pending, 0);
+
+  const r2 = await B.sync.sync();
+  assert.ok(r2.stats.pulled >= 2);
+  const bp = B.library.photo(imp.ids[0]);
+  assert.equal(bp.status, 'done');
+  assert.ok(fs.existsSync(B.paths.photoFile(bp.id, 'cutout.png')));
+  assert.equal(B.library.photos().length, 1, 'private folder stays on PC A');
+
+  await new Promise((r) => setTimeout(r, 5));
+  B.library.updatePhoto(bp.id, { customer: 'Rahul Sharma', phone: '98xxxxxx10' });
+  await B.sync.sync();
+  await A.sync.sync();
+  assert.equal(A.library.photo(imp.ids[0]).customer, 'Rahul Sharma', 'edit made on PC B reaches PC A');
+
+  await new Promise((r) => setTimeout(r, 5));
+  A.library.deletePhotos([imp.ids[0]]);
+  await A.sync.sync();
+  await B.sync.sync();
+  assert.equal(B.library.photos().length, 0, 'delete propagates');
+  A.sync.dispose(); B.sync.dispose();
+});

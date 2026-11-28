@@ -1,0 +1,142 @@
+"""ePhotography compute engine.
+
+Run:   python -m ephoto_engine            (stdio JSON-RPC, spawned by the desktop app)
+       python -m ephoto_engine --selftest  (quick sanity check, prints JSON)
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+# stdout is the protocol channel - anything a library prints must go to stderr
+_PROTOCOL_OUT = sys.stdout.buffer
+sys.stdout = sys.stderr
+
+from . import __version__  # noqa: E402
+from . import compose as composemod  # noqa: E402
+from . import face as facemod  # noqa: E402
+from . import imageio, pipeline, render, runtime  # noqa: E402
+from .rpc import Context, RpcError, Server  # noqa: E402
+
+server = Server(out=_PROTOCOL_OUT)
+
+
+@server.method("engine.ping")
+def ping(p, ctx: Context):
+    return {"pong": True, "version": __version__}
+
+
+@server.method("engine.info")
+def info(p, ctx: Context):
+    return {
+        "version": __version__,
+        "system": runtime.system_info(),
+        "faceModel": os.path.exists(facemod.DEFAULT_YUNET),
+        "heif": imageio.HEIF,
+        "formats": sorted(imageio.SUPPORTED_EXT),
+    }
+
+
+@server.method("models.verify", heavy=True)
+def models_verify(p, ctx: Context):
+    """Load a downloaded model and run one tiny inference (integrity check + warm-up)."""
+    from .segment import get_segmenter
+
+    pipeline.require(p, "path", "kind")
+    seg = get_segmenter(p["path"], p["kind"], p.get("device", "auto"), p.get("threads"))
+    import time
+
+    t = time.perf_counter()
+    seg.warmup()
+    return {"ok": True, "providers": seg.providers, "warmupMs": round((time.perf_counter() - t) * 1000)}
+
+
+@server.method("engine.warmup", heavy=True)
+def warmup(p, ctx: Context):
+    if not p.get("path") or not os.path.exists(p["path"]):
+        return {"ok": False, "reason": "model not installed"}
+    return models_verify(p, ctx)
+
+
+@server.method("engine.unload", heavy=True)
+def unload(p, ctx: Context):
+    from . import segment
+
+    segment._segmenters.clear()
+    runtime.SESSIONS.clear()
+    return True
+
+
+@server.method("photo.process", heavy=True)
+def photo_process(p, ctx: Context):
+    pipeline.require(p, "input", "outDir")
+    return pipeline.process_photo(p, ctx)
+
+
+@server.method("photo.refineMask", heavy=True)
+def photo_refine(p, ctx: Context):
+    pipeline.require(p, "work", "mask")
+    return pipeline.refine_mask(p, ctx)
+
+
+@server.method("photo.compose")
+def photo_compose(p, ctx: Context):
+    pipeline.require(p, "crop", "out")
+    return composemod.compose(p)
+
+
+@server.method("photo.exportDigital")
+def photo_digital(p, ctx: Context):
+    pipeline.require(p, "input", "out", "widthPx", "heightPx")
+    return composemod.export_digital(p)
+
+
+@server.method("image.inspect")
+def image_inspect(p, ctx: Context):
+    """Fast import step: dimensions + content hash + small thumbnail."""
+    pipeline.require(p, "input")
+    out = {"hash": pipeline.file_hash(p["input"])}
+    if p.get("thumb"):
+        import cv2
+
+        rgb = imageio.load_rgb(p["input"])
+        h, w = rgb.shape[:2]
+        s = int(p.get("size", 320)) / max(h, w)
+        small = cv2.resize(rgb, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+        imageio.save_jpeg(small, p["thumb"], 85)
+        out.update(width=w, height=h, thumb=p["thumb"])
+    else:
+        w, h = imageio.image_size(p["input"])
+        out.update(width=w, height=h)
+    return out
+
+
+@server.method("sheet.render")
+def sheet_render(p, ctx: Context):
+    pipeline.require(p, "paper", "pages", "outDir")
+    return render.render_sheet(p, ctx)
+
+
+def _selftest() -> int:
+    import numpy as np
+
+    rgb = np.full((480, 360, 3), 200, np.uint8)
+    faces = facemod.detect_faces(rgb)
+    print(json.dumps({"version": __version__, "system": runtime.system_info(), "faces": len(faces),
+                      "faceModel": os.path.exists(facemod.DEFAULT_YUNET)}), file=sys.stderr)
+    return 0
+
+
+def main() -> int:
+    if "--selftest" in sys.argv:
+        return _selftest()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

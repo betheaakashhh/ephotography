@@ -1,0 +1,235 @@
+"""High-level photo processing: original photo -> clean cut-out + measurements.
+
+Speed design ("crop first, segment second"):
+  A passport photo only needs the head & shoulders, and the printed photo is at
+  most ~1100 px tall even at 600 DPI. So instead of running the network on a
+  24 MP camera frame we:
+    1. find the face on a 640 px thumbnail          (~5 ms)
+    2. cut a generous head-and-shoulders ROI         (no quality loss)
+    3. scale that ROI so the head is ~1000 px tall   (enough for 600 DPI)
+    4. segment + refine only that working image
+  The subject fills the network input, so edges are *more* precise, and the
+  refinement runs on ~2 MP instead of 24 MP, so it is several times faster.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from typing import Any, Dict, Optional
+
+import cv2
+import numpy as np
+
+from . import face as facemod
+from . import imageio
+from . import matting
+from .rpc import Context, RpcError
+from .segment import get_segmenter
+
+QUALITY = {
+    # target head height in working px, max working long side
+    "fast": (700, 1600),
+    "balanced": (1000, 2400),
+    "max": (1500, 4096),
+}
+
+
+def file_hash(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _roi_for_face(face: Dict[str, Any], w: int, h: int):
+    """Head-and-shoulders region wide enough for every supported spec
+    (35x45 passport up to 2x2in visa / 50x70 Canada)."""
+    x, y, bw, bh = face["box"]
+    head = max(1.0, face["chinY"] - face["crownY"])
+    cx = face["cx"]
+    x0 = cx - 1.45 * head
+    x1 = cx + 1.45 * head
+    y0 = face["crownY"] - 0.75 * head
+    y1 = face["chinY"] + 1.6 * head
+    x0, y0 = int(max(0, x0)), int(max(0, y0))
+    x1, y1 = int(min(w, x1)), int(min(h, y1))
+    return x0, y0, x1, y1
+
+
+def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    timings: Dict[str, float] = {}
+    src = p["input"]
+    out_dir = p["outDir"]
+    os.makedirs(out_dir, exist_ok=True)
+    quality = p.get("quality", "balanced")
+    head_target, max_side = QUALITY.get(quality, QUALITY["balanced"])
+    framing = p.get("framing", "portrait")
+    model = p.get("model") or {}
+
+    ctx.progress("load", 2)
+    rgb = imageio.load_rgb(src)
+    H, W = rgb.shape[:2]
+    timings["load"] = time.perf_counter() - t0
+    ctx.check()
+
+    # ---- 1. face ----------------------------------------------------------
+    t = time.perf_counter()
+    faces = facemod.detect_faces(rgb, p.get("faceModel"))
+    face = faces[0] if faces else None
+    timings["face"] = time.perf_counter() - t
+    ctx.progress("face", 10, faces=len(faces))
+    ctx.check()
+
+    # ---- 2. ROI + working scale -------------------------------------------
+    if face is not None and framing == "portrait":
+        x0, y0, x1, y1 = _roi_for_face(face, W, H)
+        head_px = face["chinY"] - face["crownY"]
+        scale = min(1.0, head_target / max(head_px, 1.0))
+    else:
+        x0, y0, x1, y1 = 0, 0, W, H
+        scale = 1.0
+    rw, rh = x1 - x0, y1 - y0
+    scale = min(scale, max_side / max(rw, rh))
+    work = rgb[y0:y1, x0:x1]
+    if scale < 0.999:
+        work = cv2.resize(work, (max(1, int(round(rw * scale))), max(1, int(round(rh * scale)))),
+                          interpolation=cv2.INTER_AREA)
+    else:
+        scale = 1.0
+    wh, ww = work.shape[:2]
+    wface = facemod.scale_face(face, scale, x0, y0) if face is not None else None
+
+    # ---- 3. segmentation ---------------------------------------------------
+    t = time.perf_counter()
+    used_model = "classic"
+    providers = []
+    if model.get("path") and os.path.exists(model["path"]):
+        try:
+            seg = get_segmenter(model["path"], model.get("kind", "birefnet"), p.get("device", "auto"), p.get("threads"))
+            ctx.progress("segment", 20, model=model.get("id"))
+            coarse = seg.predict(work)
+            used_model = model.get("id") or os.path.basename(model["path"])
+            providers = seg.providers
+        except Exception as exc:  # noqa: BLE001
+            ctx.log(f"AI model failed ({exc}); using classic segmentation", "warn")
+            coarse = matting.classic_segment(work, wface)
+    else:
+        ctx.progress("segment", 20, model="classic")
+        coarse = matting.classic_segment(work, wface)
+    timings["segment"] = time.perf_counter() - t
+    ctx.progress("segment", 70)
+    ctx.check()
+
+    # ---- 4. refine ---------------------------------------------------------
+    t = time.perf_counter()
+    rgb_f = work.astype(np.float32) / 255.0
+    seed = wface["box"] if wface else None
+    alpha = matting.refine_alpha(rgb_f, coarse, p.get("refine"), seed_box=seed)
+    timings["refine"] = time.perf_counter() - t
+    ctx.progress("refine", 82)
+    ctx.check()
+
+    # ---- 5. decontaminate edge colours --------------------------------------
+    t = time.perf_counter()
+    fg = matting.estimate_foreground(rgb_f, alpha)
+    timings["foreground"] = time.perf_counter() - t
+    ctx.progress("foreground", 92)
+
+    # ---- 6. measurements -----------------------------------------------------
+    warnings = []
+    if wface is not None:
+        wface = facemod.refine_with_alpha(wface, alpha)
+        warnings = facemod.face_quality(wface, work.shape)
+    else:
+        warnings.append({"code": "no-face", "message": "No face found - centre crop is used, adjust manually"})
+
+    # ---- 7. write outputs ------------------------------------------------------
+    t = time.perf_counter()
+    a8 = (alpha * 255 + 0.5).astype(np.uint8)
+    rgba = np.dstack([(fg * 255 + 0.5).astype(np.uint8), a8])
+    paths = {
+        "work": imageio.save_jpeg(work, os.path.join(out_dir, "work.jpg"), 95),
+        "cutout": imageio.save_png(rgba, os.path.join(out_dir, "cutout.png"), compress=1),
+        "mask": imageio.save_png(a8, os.path.join(out_dir, "mask.png"), compress=1),
+    }
+    thumb = _thumb(rgba, 320)
+    paths["thumb"] = imageio.save_jpeg(thumb, os.path.join(out_dir, "thumb.jpg"), 85)
+    timings["save"] = time.perf_counter() - t
+    timings["total"] = time.perf_counter() - t0
+    ctx.progress("done", 100)
+
+    return {
+        "paths": paths,
+        "original": {"width": W, "height": H},
+        "work": {"width": ww, "height": wh},
+        "roi": {"x": x0, "y": y0, "w": rw, "h": rh, "scale": scale},
+        "face": _face_json(wface),
+        "faces": len(faces),
+        "warnings": warnings,
+        "model": used_model,
+        "providers": providers,
+        "timings": {k: round(v * 1000) for k, v in timings.items()},
+    }
+
+
+def refine_mask(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
+    """Re-run edge decontamination after the operator touched up the mask with
+    the Erase / Restore brush in the editor."""
+    work = imageio.load_rgb(p["work"])
+    a = imageio.load_gray(p["mask"]).astype(np.float32) / 255.0
+    if a.shape != work.shape[:2]:
+        a = cv2.resize(a, (work.shape[1], work.shape[0]), interpolation=cv2.INTER_LINEAR)
+    rgb_f = work.astype(np.float32) / 255.0
+    if p.get("snapEdges", True):
+        # gentle guided filter only near edges so brush strokes follow hair/cloth edges
+        q = np.clip(matting.fast_guided_filter_color(rgb_f, a, max(2, min(a.shape) // 300), 1e-4,
+                                                     max(1, min(a.shape) // 900)), 0, 1)
+        edge = cv2.dilate(((a > 0.02) & (a < 0.98)).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        a = np.where(edge, q, a).astype(np.float32)
+    ctx.check()
+    fg = matting.estimate_foreground(rgb_f, a)
+    a8 = (a * 255 + 0.5).astype(np.uint8)
+    rgba = np.dstack([(fg * 255 + 0.5).astype(np.uint8), a8])
+    out_dir = p.get("outDir") or os.path.dirname(p["mask"])
+    paths = {
+        "cutout": imageio.save_png(rgba, os.path.join(out_dir, "cutout.png"), compress=1),
+        "mask": imageio.save_png(a8, os.path.join(out_dir, "mask.png"), compress=1),
+        "thumb": imageio.save_jpeg(_thumb(rgba, 320), os.path.join(out_dir, "thumb.jpg"), 85),
+    }
+    return {"paths": paths}
+
+
+def _thumb(rgba: np.ndarray, size: int) -> np.ndarray:
+    h, w = rgba.shape[:2]
+    s = size / max(h, w)
+    small = cv2.resize(rgba, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA).astype(np.float32)
+    a = small[..., 3:4] / 255.0
+    bg = np.full_like(small[..., :3], 255.0)
+    return (small[..., :3] * a + bg * (1 - a)).astype(np.uint8)
+
+
+def _face_json(f: Optional[Dict[str, Any]]):
+    if f is None:
+        return None
+    return {
+        "box": [round(v, 2) for v in f["box"]],
+        "score": round(f["score"], 3),
+        "landmarks": {k: [round(v[0], 2), round(v[1], 2)] for k, v in f["landmarks"].items()},
+        "eyeY": round(f["eyeY"], 2),
+        "cx": round(f["cx"], 2),
+        "mouthY": round(f["mouthY"], 2),
+        "chinY": round(f["chinY"], 2),
+        "crownY": round(f["crownY"], 2),
+        "crownSource": f.get("crownSource"),
+        "roll": round(f["roll"], 2),
+        "detector": f.get("detector"),
+    }
+
+
+def require(p: Dict[str, Any], *keys: str) -> None:
+    missing = [k for k in keys if k not in p]
+    if missing:
+        raise RpcError(-32602, f"Missing params: {', '.join(missing)}")

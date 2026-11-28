@@ -1,0 +1,116 @@
+// Settings schema - single source of truth for defaults (main process) and the
+// VS Code-style Settings editor (renderer). Keys are dotted like VS Code.
+//
+// type: boolean | number | string | enum | color | path | secret | text
+// Values marked `secret` are encrypted with the OS keychain (Electron safeStorage)
+// and never sent back to the renderer in clear text.
+
+export const SETTINGS_SCHEMA = [
+  // --------------------------------------------------------------- Processing
+  { key: 'ai.model', category: 'Processing', title: 'AI model', type: 'enum', default: 'birefnet-portrait', optionsFrom: 'models', description: 'Background-removal model. "BiRefNet Portrait" gives the cleanest hair edges; "Lite" is ~3x faster on older PCs. "Classic" needs no download but only works on plain walls.' },
+  { key: 'ai.device', category: 'Processing', title: 'Compute device', type: 'enum', default: 'auto', options: [['auto', 'Auto (GPU if available)'], ['gpu', 'GPU'], ['cpu', 'CPU only']], description: 'GPU acceleration uses DirectML on Windows (NVIDIA, AMD and Intel graphics), CUDA on NVIDIA, CoreML on Mac.' },
+  { key: 'ai.quality', category: 'Processing', title: 'Working resolution', type: 'enum', default: 'balanced', options: [['fast', 'Fast - enough for 300 DPI'], ['balanced', 'Balanced - enough for 600 DPI'], ['max', 'Maximum - large prints / A4 portraits']], description: 'Only the head-and-shoulders region is processed, scaled to what the print needs. Higher = slower, sharper hair at big sizes.' },
+  { key: 'ai.framing', category: 'Processing', title: 'Subject framing', type: 'enum', default: 'portrait', options: [['portrait', 'Portrait (head & shoulders) - fastest'], ['full', 'Full image (any photo, products)']] },
+  { key: 'ai.threads', category: 'Processing', title: 'CPU threads', type: 'number', default: 0, min: 0, max: 64, description: '0 = use all physical cores.' },
+  { key: 'ai.preload', category: 'Processing', title: 'Preload model at startup', type: 'boolean', default: true, description: 'Loads the AI model in the background when the app opens so the first photo is instant.' },
+  { key: 'ai.autoProcess', category: 'Processing', title: 'Remove background on import', type: 'boolean', default: true },
+  { key: 'refine.hardness', category: 'Processing', title: 'Edge hardness', type: 'number', default: 0.45, min: 0, max: 1, step: 0.05, description: 'Lower keeps wispy hair, higher gives a crisp outline (good for plain studio walls).' },
+  { key: 'refine.fillHoles', category: 'Processing', title: 'Fill small holes', type: 'boolean', default: true },
+  { key: 'refine.removeIslands', category: 'Processing', title: 'Remove detached objects', type: 'boolean', default: true },
+
+  // -------------------------------------------------------------------- Photo
+  { key: 'photo.defaultSpec', category: 'Photo', title: 'Default photo size', type: 'enum', default: 'in-passport', optionsFrom: 'specs' },
+  { key: 'photo.defaultBackground', category: 'Photo', title: 'Default background', type: 'color', default: '#FFFFFF' },
+  { key: 'photo.autoStraighten', category: 'Photo', title: 'Auto-straighten tilted heads', type: 'boolean', default: true },
+  { key: 'photo.sharpen', category: 'Photo', title: 'Print sharpening', type: 'number', default: 0.35, min: 0, max: 1.5, step: 0.05 },
+  { key: 'photo.dateFormat', category: 'Photo', title: 'Caption date format', type: 'enum', default: 'DD/MM/YYYY', options: [['DD/MM/YYYY', 'DD/MM/YYYY'], ['DD-MM-YYYY', 'DD-MM-YYYY'], ['DD.MM.YYYY', 'DD.MM.YYYY'], ['YYYY-MM-DD', 'YYYY-MM-DD']] },
+
+  // -------------------------------------------------------------------- Print
+  { key: 'print.paper', category: 'Print', title: 'Default paper', type: 'enum', default: '4x6', optionsFrom: 'papers' },
+  { key: 'print.dpi', category: 'Print', title: 'Print resolution (DPI)', type: 'enum', default: 300, options: [[300, '300 DPI (Canon / HP)'], [360, '360 DPI (Epson native)'], [600, '600 DPI (sharpest)'], [720, '720 DPI (Epson fine)']] },
+  { key: 'print.margin', category: 'Print', title: 'Sheet margin (mm)', type: 'number', default: 3, min: 0, max: 20, step: 0.5, description: 'Set 0 for borderless printing.' },
+  { key: 'print.gap', category: 'Print', title: 'Gap between photos (mm)', type: 'number', default: 2, min: 0, max: 10, step: 0.5 },
+  { key: 'print.cutGuides', category: 'Print', title: 'Cutting guides', type: 'enum', default: 'lines', options: [['lines', 'Thin cut lines'], ['marks', 'Corner crop marks'], ['none', 'None']] },
+  { key: 'print.align', category: 'Print', title: 'Sheet alignment', type: 'enum', default: 'center', options: [['center', 'Centre on paper'], ['top', 'Top (keep unused paper in one piece)']] },
+  { key: 'print.printer', category: 'Print', title: 'Default printer', type: 'enum', default: '', optionsFrom: 'printers' },
+  { key: 'print.silent', category: 'Print', title: 'Print without dialog', type: 'boolean', default: false, description: 'One-click printing to the default printer at 100% scale. Turn off to choose paper type/quality in the printer dialog.' },
+  { key: 'print.offsetX', category: 'Print', title: 'Calibration: horizontal offset (mm)', type: 'number', default: 0, min: -10, max: 10, step: 0.1, description: 'Print the calibration page, measure, and correct printer shift here.' },
+  { key: 'print.offsetY', category: 'Print', title: 'Calibration: vertical offset (mm)', type: 'number', default: 0, min: -10, max: 10, step: 0.1 },
+  { key: 'print.scale', category: 'Print', title: 'Calibration: scale (%)', type: 'number', default: 100, min: 90, max: 110, step: 0.1, description: 'If a 100 mm line prints as 98.6 mm, enter 101.4.' },
+  { key: 'print.footer', category: 'Print', title: 'Studio name on sheet', type: 'boolean', default: false },
+
+  // ------------------------------------------------------------------ Library
+  { key: 'library.location', category: 'Library', title: 'Library folder', type: 'path', default: '', description: 'Where photos, cut-outs and sheets are stored. Empty = app data folder. Changing this moves nothing - copy the folder yourself first.' },
+  { key: 'library.confirmDelete', category: 'Library', title: 'Confirm before deleting', type: 'boolean', default: true },
+
+  // -------------------------------------------------------------------- Batch
+  { key: 'batch.autoCompose', category: 'Batch', title: 'Create print-ready photo after processing', type: 'boolean', default: true },
+  { key: 'batch.copies', category: 'Batch', title: 'Default copies per person', type: 'number', default: 8, min: 1, max: 100 },
+  { key: 'batch.retries', category: 'Batch', title: 'Retries for failed photos', type: 'number', default: 1, min: 0, max: 5 },
+
+  // -------------------------------------------------------------------- Cloud
+  { key: 'cloud.provider', category: 'Cloud', title: 'Cloud provider', type: 'enum', default: 'none', options: [['none', 'Off (local only)'], ['folder', 'Synced folder (Google Drive / OneDrive / Dropbox desktop)'], ['s3', 'S3-compatible (Cloudflare R2, Backblaze B2, AWS S3, MinIO)']], description: 'Everything stays on this PC unless you mark a folder or photo "Available in cloud".' },
+  { key: 'cloud.folderPath', category: 'Cloud', title: 'Synced folder path', type: 'path', default: '', when: { 'cloud.provider': 'folder' } },
+  { key: 'cloud.s3.endpoint', category: 'Cloud', title: 'S3 endpoint', type: 'string', default: '', placeholder: 'https://<account>.r2.cloudflarestorage.com', when: { 'cloud.provider': 's3' } },
+  { key: 'cloud.s3.region', category: 'Cloud', title: 'S3 region', type: 'string', default: 'auto', when: { 'cloud.provider': 's3' } },
+  { key: 'cloud.s3.bucket', category: 'Cloud', title: 'Bucket', type: 'string', default: '', when: { 'cloud.provider': 's3' } },
+  { key: 'cloud.s3.accessKeyId', category: 'Cloud', title: 'Access key ID', type: 'string', default: '', when: { 'cloud.provider': 's3' } },
+  { key: 'cloud.s3.secretAccessKey', category: 'Cloud', title: 'Secret access key', type: 'secret', default: '', when: { 'cloud.provider': 's3' } },
+  { key: 'cloud.s3.pathStyle', category: 'Cloud', title: 'Path-style URLs', type: 'boolean', default: true, when: { 'cloud.provider': 's3' }, description: 'Required for R2 / MinIO / B2.' },
+  { key: 'cloud.prefix', category: 'Cloud', title: 'Remote folder name', type: 'string', default: 'ephotography' },
+  { key: 'cloud.autoSync', category: 'Cloud', title: 'Sync automatically', type: 'boolean', default: true },
+  { key: 'cloud.syncOriginals', category: 'Cloud', title: 'Upload original photos', type: 'boolean', default: true, description: 'Turn off to upload only cut-outs and print files (saves space).' },
+  { key: 'cloud.linkHours', category: 'Cloud', title: 'Share-link validity (hours)', type: 'number', default: 72, min: 1, max: 168 },
+
+  // --------------------------------------------------------------- Appearance
+  { key: 'ui.accent', category: 'Appearance', title: 'Accent colour', type: 'enum', default: 'violet', options: [['violet', 'Violet'], ['cyan', 'Cyan'], ['blue', 'Blue'], ['emerald', 'Emerald'], ['amber', 'Amber'], ['rose', 'Rose']] },
+  { key: 'ui.fontSize', category: 'Appearance', title: 'Font size', type: 'number', default: 13, min: 11, max: 18 },
+  { key: 'ui.density', category: 'Appearance', title: 'Density', type: 'enum', default: 'compact', options: [['compact', 'Compact'], ['comfortable', 'Comfortable']] },
+  { key: 'ui.reduceMotion', category: 'Appearance', title: 'Reduce motion', type: 'boolean', default: false },
+  { key: 'ui.statusBar', category: 'Appearance', title: 'Show status bar', type: 'boolean', default: true },
+  { key: 'ui.sidebarRight', category: 'Appearance', title: 'Side bar on the right', type: 'boolean', default: false },
+  { key: 'ui.checkerboard', category: 'Appearance', title: 'Checkerboard behind transparent areas', type: 'boolean', default: true },
+
+  // ------------------------------------------------------------------ Profile
+  { key: 'profile.studioName', category: 'Profile', title: 'Studio name', type: 'string', default: '' },
+  { key: 'profile.ownerName', category: 'Profile', title: 'Your name', type: 'string', default: '' },
+  { key: 'profile.phone', category: 'Profile', title: 'Phone', type: 'string', default: '' },
+  { key: 'profile.email', category: 'Profile', title: 'Email', type: 'string', default: '' },
+  { key: 'profile.address', category: 'Profile', title: 'Address', type: 'text', default: '' },
+  { key: 'profile.gstin', category: 'Profile', title: 'GSTIN (optional)', type: 'string', default: '' },
+  { key: 'profile.pricePerSheet', category: 'Profile', title: 'Price per sheet (₹)', type: 'number', default: 60, min: 0, max: 100000 },
+];
+
+export const SETTINGS_CATEGORIES = ['Processing', 'Photo', 'Print', 'Batch', 'Library', 'Cloud', 'Appearance', 'Profile'];
+
+export function defaultSettings() {
+  const out = {};
+  for (const s of SETTINGS_SCHEMA) out[s.key] = s.default;
+  return out;
+}
+
+export function coerceSetting(key, value) {
+  const s = SETTINGS_SCHEMA.find((x) => x.key === key);
+  if (!s) throw new Error(`Unknown setting ${key}`);
+  switch (s.type) {
+    case 'boolean':
+      return Boolean(value);
+    case 'number': {
+      let n = Number(value);
+      if (!Number.isFinite(n)) n = s.default;
+      if (s.min !== undefined) n = Math.max(s.min, n);
+      if (s.max !== undefined) n = Math.min(s.max, n);
+      return n;
+    }
+    case 'color':
+      return /^#[0-9a-fA-F]{6}$/.test(String(value)) ? String(value).toUpperCase() : s.default;
+    case 'enum':
+      if (s.options && !s.options.some(([v]) => v === value)) {
+        const numeric = s.options.find(([v]) => String(v) === String(value));
+        return numeric ? numeric[0] : s.default;
+      }
+      return value;
+    default:
+      return value == null ? '' : String(value);
+  }
+}

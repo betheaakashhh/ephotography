@@ -1,0 +1,127 @@
+{
+  "version": 2,
+  "notes": "headRatio = (top of hair to chin) / photo height. topRatio = gap above the hair / photo height. Sources: Passport Seva photo guidelines (ICAO-compliant from 2025), Indian missions visa/OCI specs, NSDL/UTIITSL PAN. Studios can edit or add specs in Settings.",
+  "specs": [
+    {
+      "id": "in-passport",
+      "name": "India Passport",
+      "group": "India",
+      "widthMm": 35, "heightMm": 45,
+      "headRatio": 0.82, "headRange": [0.80, 0.85], "topRatio": 0.06,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "digital": { "widthPx": 630, "heightPx": 810, "maxKB": 200, "label": "Passport Seva upload (630×810 JPG, under 200 KB)" },
+      "hint": "Passport Seva: full head from top of hair to chin, face fills ~80–85% of the photo, plain white background, both ears visible, no glasses, neutral expression."
+    },
+    {
+      "id": "in-visa",
+      "name": "India Visa / OCI (2×2 in)",
+      "group": "India",
+      "widthMm": 50.8, "heightMm": 50.8,
+      "headRatio": 0.62, "headRange": [0.50, 0.69], "topRatio": 0.10,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "digital": { "widthPx": 600, "heightPx": 600, "maxKB": 300, "minKB": 10, "label": "Visa/OCI upload (square, 10–300 KB)" },
+      "hint": "Square 2×2 in (50.8 mm). Head 25–35 mm (chin to top of hair), eyes 28–35 mm from the bottom, white or off-white background."
+    },
+    {
+      "id": "in-pan",
+      "name": "PAN Card (2.5×3.5 cm)",
+      "group": "India",
+      "widthMm": 25, "heightMm": 35,
+      "headRatio": 0.70, "headRange": [0.60, 0.80], "topRatio": 0.08,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "hint": "Recent colour photo, white background, face clearly visible."
+    },
+    {
+      "id": "in-stamp",
+      "name": "Stamp Size (2×2.5 cm)",
+      "group": "India",
+      "widthMm": 20, "heightMm": 25,
+      "headRatio": 0.70, "headRange": [0.65, 0.80], "topRatio": 0.08,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "hint": "Common for exam admit cards, school forms, Aadhaar enrolment forms."
+    },
+    {
+      "id": "in-stamp-l",
+      "name": "Stamp Size Large (2.5×3 cm)",
+      "group": "India",
+      "widthMm": 25, "heightMm": 30,
+      "headRatio": 0.70, "headRange": [0.65, 0.80], "topRatio": 0.08,
+      "background": "#FFFFFF",
+      "straighten": true
+    },
+    {
+      "id": "in-exam",
+      "name": "Exam Forms SSC/UPSC (3.5×4.5 cm)",
+      "group": "India",
+      "widthMm": 35, "heightMm": 45,
+      "headRatio": 0.72, "headRange": [0.65, 0.80], "topRatio": 0.08,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "captionDefault": true,
+      "hint": "Many recruitment / exam forms want the candidate name and photo date printed at the bottom - enable the caption strip."
+    },
+    {
+      "id": "icao-35x45",
+      "name": "Schengen / UK / ICAO (35×45)",
+      "group": "International",
+      "widthMm": 35, "heightMm": 45,
+      "headRatio": 0.76, "headRange": [0.71, 0.80], "topRatio": 0.07,
+      "background": "#EEEEEE",
+      "straighten": true,
+      "hint": "ICAO: chin to crown 32–36 mm, light grey or off-white background."
+    },
+    {
+      "id": "us-2x2",
+      "name": "US Visa / Passport (2×2 in)",
+      "group": "International",
+      "widthMm": 50.8, "heightMm": 50.8,
+      "headRatio": 0.60, "headRange": [0.50, 0.69], "topRatio": 0.11,
+      "background": "#FFFFFF",
+      "straighten": true
+    },
+    {
+      "id": "uae-43x55",
+      "name": "UAE Visa (43×55)",
+      "group": "International",
+      "widthMm": 43, "heightMm": 55,
+      "headRatio": 0.72, "headRange": [0.65, 0.80], "topRatio": 0.08,
+      "background": "#FFFFFF",
+      "straighten": true
+    },
+    {
+      "id": "ca-50x70",
+      "name": "Canada (50×70)",
+      "group": "International",
+      "widthMm": 50, "heightMm": 70,
+      "headRatio": 0.48, "headRange": [0.44, 0.51], "topRatio": 0.12,
+      "background": "#FFFFFF",
+      "straighten": true,
+      "hint": "Head 31–36 mm from chin to crown."
+    },
+    {
+      "id": "cn-33x48",
+      "name": "China Visa (33×48)",
+      "group": "International",
+      "widthMm": 33, "heightMm": 48,
+      "headRatio": 0.64, "headRange": [0.58, 0.69], "topRatio": 0.07,
+      "background": "#FFFFFF",
+      "straighten": true
+    }
+  ],
+  "backgrounds": [
+    { "name": "White", "color": "#FFFFFF" },
+    { "name": "Off-white", "color": "#F5F5F0" },
+    { "name": "Light grey", "color": "#E6E6E6" },
+    { "name": "Sky blue", "color": "#9CC9F0" },
+    { "name": "Light blue", "color": "#CFE3FF" },
+    { "name": "Royal blue", "color": "#2F5EB8" },
+    { "name": "Red", "color": "#D32F2F" },
+    { "name": "Maroon", "color": "#7B1F2A" },
+    { "name": "Light green", "color": "#CDEBCF" },
+    { "name": "Cream", "color": "#FFF3D6" }
+  ]
+}
