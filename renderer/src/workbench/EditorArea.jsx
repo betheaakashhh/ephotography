@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import * as A from '../actions.js';
 import { COMMANDS } from '../commands.js';
 import { IconButton, Kbd } from '../components/controls.jsx';
+import { CloudSetupEditor } from '../editors/CloudSetupEditor.jsx';
+import { parseNotesRef, ReleaseNotesEditor } from '../editors/ReleaseNotesEditor.jsx';
 import { GalleryEditor } from '../editors/GalleryEditor.jsx';
 import { ModelsEditor } from '../editors/ModelsEditor.jsx';
 import { PhotoEditor } from '../editors/PhotoEditor.jsx';
@@ -10,7 +12,7 @@ import { SettingsEditor } from '../editors/SettingsEditor.jsx';
 import { SheetEditor } from '../editors/SheetEditor.jsx';
 import { ShortcutsEditor } from '../editors/ShortcutsEditor.jsx';
 import { WelcomeEditor } from '../editors/WelcomeEditor.jsx';
-import { IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscEllipsis, VscPerson, VscSettingsGear, VscSparkle } from '../icons.jsx';
+import { IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscCloud, VscEllipsis, VscRocket, VscPerson, VscSettingsGear, VscSparkle } from '../icons.jsx';
 import { stripExt } from '../lib/format.js';
 import { useStore } from '../store.js';
 
@@ -40,6 +42,10 @@ function useTabMeta(tab) {
       return { title: 'Studio Profile', icon: <VscPerson /> };
     case 'shortcuts':
       return { title: 'Keyboard Shortcuts', icon: <IcKeyboard /> };
+    case 'cloudSetup':
+      return { title: 'Cloud Setup', icon: <VscCloud style={{ color: 'var(--info)' }} /> };
+    case 'releaseNotes':
+      return { title: `Release Notes: ${parseNotesRef(tab.ref).to || ''}`, icon: <VscRocket style={{ color: 'var(--accent-text)' }} /> };
     default:
       return { title: tab.type, icon: null };
   }
@@ -132,6 +138,10 @@ function Editor({ tab }) {
       return <ProfileEditor />;
     case 'shortcuts':
       return <ShortcutsEditor />;
+    case 'cloudSetup':
+      return <CloudSetupEditor key={tab.ref} provider={tab.ref} />;
+    case 'releaseNotes':
+      return <ReleaseNotesEditor key={tab.ref} refValue={tab.ref} />;
     default:
       return null;
   }

@@ -101,6 +101,79 @@ export function createMockApi() {
   const sync = { provider: 'folder', configured: true, syncing: false, lastSync: now() - 1000 * 60 * 12, error: null, pending: 2, remote: 'Google Drive/ephotography' };
   settings['cloud.provider'] = 'folder';
   settings['cloud.folderPath'] = 'G:\\My Drive';
+  if (injected.cloudNone) {
+    Object.assign(sync, { provider: 'none', configured: false, lastSync: null, pending: 0, remote: null });
+    settings['cloud.provider'] = 'none';
+    settings['cloud.folderPath'] = '';
+  }
+  // what "Google Drive / OneDrive / Dropbox on this PC" detection returns in the demo
+  const DEMO_ROOTS = {
+    all: [
+      { provider: 'google', name: 'Google Drive', account: null, kind: 'stream', root: 'G:\\My Drive', label: 'Google Drive (G:)' },
+      { provider: 'onedrive', name: 'OneDrive', account: 'studio.demo@outlook.com', kind: 'personal', root: 'C:\\Users\\Studio\\OneDrive', label: 'OneDrive - Personal' },
+    ],
+    'google-installed': [],
+    none: [],
+  };
+  // ------------------------------------------------------------ updates (demo GitHub releases)
+  const appVersion = injected.whatsNew ? '2.1.0' : '2.0.0';
+  const REL = 'https://github.com/betheaakashhh/ephotography-studio';
+  const DEMO_RELEASES = [
+    {
+      version: '2.2.0', name: 'v2.2.0', publishedAt: '2026-12-08T10:00:00Z', prerelease: false, url: `${REL}/releases/tag/v2.2.0`,
+      body: '## New\n- **Aadhaar / PAN size presets** with the latest UIDAI and NSDL dimensions\n- Print queue remembers the last tray per paper size\n\n## Fixed\n- Sheet preview flickered when changing copies quickly\n\n**Full Changelog**: ' + `${REL}/compare/v2.1.0...v2.2.0`,
+    },
+    {
+      version: '2.1.0', name: 'Cloud setup guide & updates', publishedAt: '2026-11-29T09:30:00Z', prerelease: false, url: `${REL}/releases/tag/v2.1.0`,
+      body: [
+        '<!-- Release notes generated using configuration in .github/release.yml -->',
+        '## Highlights',
+        '- **Guided cloud setup.** Pick Google Drive, OneDrive or Dropbox and a new tab walks you through installing the app, signing in and choosing the folder. ePhotography Studio now finds these folders on your PC by itself.',
+        '- **Automatic updates.** New versions download in the background; restart when it suits you. After an update, this page opens with what changed.',
+        '',
+        '## Improved',
+        '- The Cloud view warns when the chosen folder is *not* being uploaded by any cloud app',
+        '- Status bar shows `CPU` when a model had to leave the GPU',
+        '',
+        '## Fixed',
+        `* GPU "Not enough memory" (DirectML 8007000E) now falls back to CPU instead of classic segmentation by @betheaakashhh in ${REL}/pull/12`,
+        `* 2×2 in US visa size printed at 50.8 mm exactly by @betheaakashhh in ${REL}/pull/14`,
+        '',
+        '| Paper | Passport photos per sheet |',
+        '|:--|--:|',
+        '| 4×6 in | 8 |',
+        '| A4 | 30 |',
+        '',
+        '> **Note** If your antivirus asks, allow *ePhotography Studio Updater* once.',
+        '',
+        `**Full Changelog**: ${REL}/compare/v2.0.1...v2.1.0`,
+      ].join('\n'),
+    },
+    {
+      version: '2.0.1', name: 'v2.0.1', publishedAt: '2026-11-20T08:00:00Z', prerelease: false, url: `${REL}/releases/tag/v2.0.1`,
+      body: '## Fixed\n- Batch queue could stall after 500+ photos\n- Printer list refreshes when a USB printer is plugged in',
+    },
+    { version: '2.0.0', name: 'ePhotography Studio 2.0', publishedAt: '2026-11-10T08:00:00Z', prerelease: false, url: `${REL}/releases/tag/v2.0.0`, body: 'The desktop app: offline background removal, batches, print sheets.' },
+  ];
+  const semverGt = (a, b) => {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i];
+    return false;
+  };
+  const latest = injected.update ? DEMO_RELEASES[0] : null;
+  const updateBase = { currentVersion: appVersion, version: null, percent: 0, bytesPerSecond: 0, error: null, checkedAt: null, canInstall: true, releaseUrl: null, mode: 'auto', repo: 'betheaakashhh/ephotography-studio' };
+  let update = { ...updateBase, status: 'idle' };
+  if (injected.update === 'ready') update = { ...update, status: 'ready', version: latest.version, percent: 100, releaseUrl: latest.url };
+  if (injected.update === 'available') update = { ...update, status: 'available', version: latest.version, releaseUrl: latest.url, mode: 'notify' };
+  if (injected.update === 'downloading') update = { ...update, status: 'downloading', version: latest.version, percent: 42, releaseUrl: latest.url };
+  const setUpdate = (patch) => {
+    update = { ...update, ...patch };
+    emit('update:state', { ...update });
+  };
+  const detectMode = injected.detect || 'all';
+  const demoInstalled = detectMode === 'none' ? { google: false, onedrive: false, dropbox: false } : { google: true, onedrive: detectMode === 'all', dropbox: false };
+  const demoClassify = (folder) => (DEMO_ROOTS[detectMode] || []).filter((r) => folder && folder.toLowerCase().startsWith(r.root.toLowerCase())).sort((a, b) => b.root.length - a.root.length)[0] || null;
 
   const log = (message, level = 'info', source = 'app') => {
     const e = { t: now(), level, source, message };
@@ -326,7 +399,8 @@ export function createMockApi() {
   // ------------------------------------------------------------- handlers
   const api = {
     'app.bootstrap': () => ({
-      version: '2.0.0',
+      version: appVersion,
+      update: { ...update },
       platform: 'win32',
       settings: { ...settings, 'cloud.s3.secretAccessKey': settings['cloud.s3.secretAccessKey'] ? '••••••••' : '' },
       specs,
@@ -587,6 +661,52 @@ export function createMockApi() {
       return { ...sync, stats: { pushed: 2, pulled: 0 } };
     },
     'sync.test': async () => ({ ok: true, message: 'Folder is writable' }),
+    'sync.detect': async () => ({
+      roots: DEMO_ROOTS[detectMode] || [],
+      installed: demoInstalled,
+      folder: settings['cloud.folderPath'],
+      syncedBy: demoClassify(settings['cloud.folderPath']),
+      prefix: settings['cloud.prefix'] || 'ephotography',
+      platform: 'win32',
+    }),
+    'sync.inspectFolder': async (folder) => ({ folder, syncedBy: demoClassify(folder), location: `${folder}\\${settings['cloud.prefix'] || 'ephotography'}` }),
+    'sync.useFolder': async (folder) => {
+      api['settings.setMany']({ 'cloud.provider': 'folder', 'cloud.folderPath': folder });
+      Object.assign(sync, { provider: 'folder', configured: true, error: null });
+      emit('sync:update', { ...sync });
+      return { ok: true, location: `${folder}\\${settings['cloud.prefix'] || 'ephotography'}`, syncedBy: demoClassify(folder) };
+    },
+    'app.openExternal': async () => true,
+    'app.startupActions': () => ({ openFiles: [], whatsNew: injected.whatsNew ? { from: '2.0.0', to: appVersion } : null }),
+    'update.status': () => ({ ...update }),
+    'update.check': async () => {
+      if (['downloading', 'ready'].includes(update.status)) return { ...update };
+      setUpdate({ status: 'checking', error: null });
+      await wait(700);
+      if (latest) setUpdate({ status: update.mode === 'auto' ? 'downloading' : 'available', version: latest.version, releaseUrl: latest.url, checkedAt: now() });
+      else setUpdate({ status: 'none', version: null, checkedAt: now() });
+      if (update.status === 'downloading') api['update.download']();
+      return { ...update };
+    },
+    'update.download': async () => {
+      setUpdate({ status: 'downloading', percent: 0 });
+      for (let p = 12; p <= 100; p += 22) {
+        await wait(250);
+        setUpdate({ percent: Math.min(100, p) });
+      }
+      setUpdate({ status: 'ready', percent: 100 });
+      return { ...update };
+    },
+    'update.install': async () => {
+      if (update.status !== 'ready') return false;
+      log(`Demo: would restart and install ${update.version}`, 'info', 'update');
+      return true;
+    },
+    'update.releaseNotes': async (version = appVersion, from = null) => {
+      await wait(350);
+      const releases = from ? DEMO_RELEASES.filter((r) => semverGt(r.version, from) && !semverGt(r.version, version)) : DEMO_RELEASES.filter((r) => r.version === version);
+      return { releases, page: `${REL}/releases`, offline: false };
+    },
     'sync.share': async () => ({ url: 'https://example-bucket.r2.cloudflarestorage.com/ephotography/files/sheet.pdf?X-Amz-Expires=259200', expiresHours: 72 }),
     'sync.cleanup': async () => ({ removed: 0 }),
     'engine.info': () => api['app.bootstrap']().engine.info,

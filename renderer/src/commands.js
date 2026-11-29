@@ -19,6 +19,10 @@ export const COMMANDS = [
   { id: 'shortcuts.open', title: 'Keyboard Shortcuts', category: 'Preferences', keys: 'Mod+/', run: () => A.openTab({ type: 'shortcuts' }, { pinned: true }) },
   { id: 'profile.open', title: 'Studio Profile', category: 'Preferences', run: () => A.openTab({ type: 'profile' }, { pinned: true }) },
   { id: 'welcome.open', title: 'Welcome', category: 'Help', run: () => A.openTab({ type: 'welcome' }, { pinned: true }) },
+  { id: 'help.releaseNotes', title: 'Show Release Notes', category: 'Help', run: () => A.openReleaseNotes() },
+  { id: 'update.check', title: 'Check for Updates…', category: 'Help', run: () => A.checkForUpdates(true) },
+  { id: 'update.download', title: 'Download Update', category: 'Help', run: () => A.downloadUpdate() },
+  { id: 'update.install', title: 'Restart to Update', category: 'Help', run: () => A.installUpdate() },
 
   // ----------------------------------------------------------------- view
   { id: 'view.explorer', title: 'Show Library', category: 'View', keys: 'Mod+Shift+E', run: () => setUi({ view: 'explorer', sidebar: true }) },
@@ -120,6 +124,7 @@ export const COMMANDS = [
   // ----------------------------------------------------------------- cloud
   { id: 'cloud.sync', title: 'Sync Now', category: 'Cloud', run: () => A.syncNow() },
   { id: 'cloud.settings', title: 'Configure Cloud…', category: 'Cloud', run: () => A.openSettings('cloud.') },
+  { id: 'cloud.setup', title: 'Cloud Setup Guide…', category: 'Cloud', run: () => A.openCloudSetup() },
 
   // ---------------------------------------------------------------- engine
   { id: 'models.open', title: 'Manage AI Models', category: 'AI', run: () => A.openTab({ type: 'models' }, { pinned: true }) },

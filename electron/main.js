@@ -4,7 +4,7 @@
 //                                                    ├─ SQLite library + batch queue
 //                                                    ├─ model downloads, printing, cloud sync
 //                                                    └─ Python engine (stdio JSON-RPC child process)
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,7 @@ import { LibraryPaths } from './services/paths.js';
 import { PrintService } from './services/print.js';
 import { Settings } from './services/settings.js';
 import { SyncManager } from './services/sync/index.js';
+import { consumeVersionChange, UpdateService } from './services/updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -91,7 +92,22 @@ async function bootstrapServices() {
   const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
   const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
 
-  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
+  // GitHub Releases updater - repo comes from package.json "build.publish" (the same place
+  // electron-builder uploads releases to), so there is one setting to change.
+  const pkg = readJson('package.json');
+  const pub = [].concat(pkg.build?.publish || []).find((p) => p?.provider === 'github');
+  const updater = new UpdateService({
+    currentVersion: app.getVersion(),
+    repo: pub?.owner && pub?.repo ? { owner: pub.owner, repo: pub.repo } : null,
+    isPackaged: app.isPackaged,
+    settings,
+    log,
+    bus,
+    cacheDir: userData,
+    fetchImpl: (url, init) => net.fetch(url, init),
+  });
+
+  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, updater, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
   ctx.configureEngine = configureEngine;
   ctx.restartEngine = async () => {
     await engine.stop();
@@ -100,7 +116,7 @@ async function bootstrapServices() {
   };
 
   settings.on('change', (key, value) => send('settings:changed', { key, value }));
-  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed']) {
+  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'update:state']) {
     bus.on(ev, (payload) => send(ev, payload));
   }
   return ctx;
@@ -161,7 +177,10 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('maximize', () => send('win:maximized', true));
   mainWindow.on('unmaximize', () => send('win:maximized', false));
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//i.test(url)) shell.openExternal(url); // links in release notes / guides
+    return { action: 'deny' };
+  });
   mainWindow.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('http://localhost') && !url.startsWith('file://')) e.preventDefault();
   });
@@ -230,8 +249,19 @@ app.whenReady().then(async () => {
   createWindow();
   startEngine();
 
+  // Things the UI should do once it is up. The renderer pulls them with app.startupActions after
+  // it has subscribed to events, so nothing is lost if the page loads faster than React boots.
   const initialFiles = filesFromArgv(process.argv);
-  if (initialFiles.length) mainWindow.webContents.once('did-finish-load', () => send('app:openFiles', initialFiles));
+  // first start after an update -> open the "What's new" tab (notes come from the GitHub release)
+  const versionChange = consumeVersionChange(ctx.db, app.getVersion());
+  if (versionChange) ctx.log.info(`Updated ${versionChange.from} → ${versionChange.to}`);
+  ctx.startup = {
+    openFiles: initialFiles,
+    whatsNew: versionChange && ctx.settings.get('update.showReleaseNotes') !== false ? versionChange : null,
+  };
+  mainWindow.webContents.once('did-finish-load', () => {
+    ctx.updater.init().catch((e) => ctx.log.warn(`Updater: ${e.message}`));
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -249,6 +279,7 @@ app.on('before-quit', async (e) => {
   quitting = true;
   try {
     ctx.sync.dispose();
+    ctx.updater?.dispose();
     await Promise.race([ctx.engine.stop(), new Promise((r) => setTimeout(r, 3000))]);
     ctx.db.close();
   } finally {

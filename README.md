@@ -1,22 +1,5 @@
 # ePhotography Studio
 
-<!-- readme-sync-bot:toc:start -->
-## Table of Contents
-
-- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
-- [Interface](#interface)
-- [Quick start (development)](#quick-start-development)
-- [Building installers](#building-installers)
-- [Tests](#tests)
-- [Project structure](#project-structure)
-- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
-- [Cloud (optional)](#cloud-optional)
-- [Troubleshooting](#troubleshooting)
-- [Usage](#usage)
-- [Tech Stack](#tech-stack)
-- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
-<!-- readme-sync-bot:toc:end -->
-
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -47,6 +30,7 @@ The interface is a dark workbench in the style of VS Code:
 - **Bottom panel**: Output log, Queue table and Problems.
 - **Status bar**: engine and GPU state, sync, batch progress, DPI and printer.
 - **Command palette** (`Ctrl+Shift+P`) and quick open (`Ctrl+E`). Every action is a command with a keyboard shortcut (`Ctrl+/` lists them).
+- **Guide tabs**: **Cloud Setup** (step-by-step for Google Drive, OneDrive and Dropbox) and **Release Notes**, which opens by itself after an update.
 
 ---
 
@@ -83,6 +67,8 @@ npm run dist:linux   # release/*.AppImage and *.deb
 1. `build:ui`: Vite bundles the React UI into `renderer/dist`.
 2. `build:engine` (`scripts/build-engine.mjs`): creates `engine/.venv`, installs `engine/requirements.txt`, freezes the engine with PyInstaller (onedir) into `engine/dist/ephoto-engine/` and runs `--selftest`.
 3. electron-builder packages everything, with the engine placed under `resources/engine`.
+
+To publish an installer as an auto-update, use `npm run release:win` instead (see [Updates](#updates)).
 
 AI models are **not** bundled. Users download the one they want inside the app (25–930 MB each), which keeps the installer small. To install offline, copy the `.onnx` file on a USB stick and use **AI Models → Import from file**.
 
@@ -141,9 +127,35 @@ Every model is MIT or Apache-2.0 licensed. BRIA RMBG is deliberately not include
 Everything is local by default. To make some work reachable from another PC or a phone:
 
 - **Synced folder**: point the app at a folder that Google Drive, OneDrive or Dropbox desktop already syncs. This costs nothing extra.
+  - The app finds these folders on the PC by itself and shows which account each one belongs to:
+    - Google Drive's `G:\My Drive`, or `~/Library/CloudStorage/GoogleDrive-<email>` on a Mac;
+    - OneDrive Personal and Business accounts, read from the Windows registry;
+    - Dropbox, read from its `info.json`.
+  - Choosing **Google Drive** or **OneDrive** in the Cloud view opens a **Cloud Setup** tab with the steps: install the desktop app, sign in, then pick the folder. One click on **Use this folder** creates `ephotography/v1/…` there.
+  - The account the photos go to is whichever account is signed in to that desktop app.
+  - If the chosen folder isn't uploaded by any cloud app, the Cloud view warns you.
 - **S3-compatible**: Cloudflare R2 (generous free tier), Backblaze B2, AWS S3 or MinIO. Enter the endpoint, bucket and keys. The secret key is encrypted with the OS keychain (Electron `safeStorage`).
 
 Then right-click a folder or photo and choose **Available in cloud**. Only those items upload. Originals are content-addressed, so they never upload twice. **Share** creates a time-limited link to a sheet PDF (S3 only).
+
+## Updates
+
+The app updates itself from this project's GitHub releases, like VS Code:
+
+- it downloads in the background;
+- a **Restart to update** notice appears;
+- after the restart, a **Release Notes** tab shows what you wrote in the release.
+
+You can also use **Help → Check for Updates…** at any time. Users choose automatic, ask-first or off in **Settings → Updates**.
+
+To publish an update:
+
+1. Bump `version`.
+2. Run `npm run release:win` with `GH_TOKEN` set.
+3. Write the notes on the draft GitHub release.
+4. Press **Publish release**.
+
+The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token, a public releases repo, signing and the optional GitHub Action. Before your first release, set `owner`/`repo` under `build.publish` in `package.json`.
 
 ## Troubleshooting
 
@@ -155,51 +167,5 @@ Then right-click a folder or photo and choose **Available in cloud**. Only those
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
+| "Couldn't check for updates" | *No installable release has been published yet* means the release is still a draft or is missing `latest.yml`. Publish it. A 404 means the releases repo is private or `build.publish` points at the wrong repo. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
-
-## Usage
-
-- `npm run dev` — `concurrently -k -n ui,app -c magenta,cyan \"vite --config renderer/vite.config.js\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"`
-
-- `npm run ui:demo` — `vite --config renderer/vite.config.js --open`
-- `npm run build:ui` — `vite build --config renderer/vite.config.js`
-- `npm run build:engine` — `node scripts/build-engine.mjs`
-- `npm run setup:engine` — `node scripts/build-engine.mjs --venv-only`
-- `npm run dist` — `npm run build && electron-builder`
-- `npm run dist:win` — `npm run build && electron-builder --win`
-- `npm run dist:mac` — `npm run build && electron-builder --mac`
-- `npm run dist:linux` — `npm run build && electron-builder --linux`
-- `npm run test` — `node --test shared/test/*.test.mjs electron/test/*.test.mjs`
-- `npm run test:engine` — `node engine/tests/e2e.mjs`
-- `npm run pin-models` — `node scripts/pin-model-hashes.mjs`
-- `npm run postinstall` — `electron-builder install-app-deps`
-
-## Tech Stack
-
-| Package | Version | Type |
-|---------|---------|------|
-| `@fontsource-variable/inter` | ^5.2.5 | dependency |
-| `@fontsource/jetbrains-mono` | ^5.2.5 | dependency |
-| `better-sqlite3` | ^12.2.0 | dependency |
-| `react` | ^19.1.0 | dependency |
-| `react-dom` | ^19.1.0 | dependency |
-| `react-icons` | ^5.5.0 | dependency |
-| `@vitejs/plugin-react` | ^4.6.0 | dev dependency |
-| `concurrently` | ^9.2.0 | dev dependency |
-| `cross-env` | ^7.0.3 | dev dependency |
-| `electron` | ^37.2.0 | dev dependency |
-| `electron-builder` | ^26.0.12 | dev dependency |
-| `vite` | ^7.0.4 | dev dependency |
-| `wait-on` | ^8.0.3 | dev dependency |
-
-<!-- readme-sync-bot:checklist:start -->
-## 📋 Recommended Sections Checklist
-
-_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
-
-- [ ] License
-- [ ] Author / Contact
-- [ ] Contributing Guidelines
-- [ ] Acknowledgements
-- [ ] Deployment
-<!-- readme-sync-bot:checklist:end -->

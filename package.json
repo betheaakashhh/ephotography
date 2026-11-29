@@ -1,7 +1,7 @@
 {
   "name": "ephotography-studio",
   "productName": "ePhotography Studio",
-  "version": "2.0.1",
+  "version": "2.1.1",
   "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
   "author": "betheaakashhh",
   "license": "UNLICENSED",
@@ -22,15 +22,20 @@
     "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:linux": "npm run build && electron-builder --linux",
-    "test": "node --test shared/test/*.test.mjs electron/test/*.test.mjs",
+    "test": "node --test shared/test/*.test.mjs electron/test/*.test.mjs renderer/test/*.test.mjs",
     "test:engine": "node engine/tests/e2e.mjs",
     "pin-models": "node scripts/pin-model-hashes.mjs",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "release": "npm run build && electron-builder --publish always",
+    "release:win": "npm run build && electron-builder --win --publish always",
+    "release:mac": "npm run build && electron-builder --mac --publish always",
+    "release:linux": "npm run build && electron-builder --linux --publish always"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
     "better-sqlite3": "^12.2.0",
+    "electron-updater": "^6.6.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-icons": "^5.5.0"
@@ -108,7 +113,8 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "category": "public.app-category.photography",
       "icon": "build/icon.png"
@@ -124,6 +130,14 @@
       "category": "Graphics",
       "icon": "build/icon.png",
       "maintainer": "betheaakashhh"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "betheaakashhh",
+        "repo": "ephotography",
+        "releaseType": "draft"
+      }
+    ]
   }
 }
