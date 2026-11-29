@@ -36,6 +36,7 @@ let state = {
   models: [],
   sync: { provider: 'none', configured: false, syncing: false, pending: 0 },
   engine: { state: 'starting', info: null },
+  update: null, // updater status from the main process (see electron/services/updater.js)
   logs: [],
   importing: null, // {done,total}
   sheetProgress: {}, // sheetId -> pct

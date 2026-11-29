@@ -101,7 +101,7 @@ test('library: folders, import, batch process, compose, sheet render', { skip: !
   const rendered = await A.library.renderSheet(sheet.id);
   assert.ok(fs.existsSync(A.paths.abs(rendered.files.pdf)));
   assert.equal(rendered.files.pixelSize.join('x'), '1800x1200');
-  assert.equal(rendered.files.pages.length, 1, '2 people x 4 copies = one 4x6 sheet');
+  assert.equal(rendered.files.pages.length, Math.ceil((SAMPLES.length * 4) / 8), '8 passport photos per 4x6 page (2 people x 4 copies = one sheet)');
   assert.ok(A.library.stats().sheets >= 1);
 });
 

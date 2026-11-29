@@ -1,0 +1,43 @@
+# Builds the Windows installer and uploads it to a DRAFT GitHub release when you push a tag
+# like v2.1.0. Write the notes on GitHub and press "Publish release" - see docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # create the draft release and upload the installer
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version $v"; exit 1
+          fi
+
+      - run: npm install
+
+      - name: Build and upload to the draft release
+        run: npm run release:win
+        env:
+          # same repo: the built-in token is enough. Releases in another repo: add a RELEASE_TOKEN secret.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EPHOTO_PYTHON: python

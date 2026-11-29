@@ -27,6 +27,7 @@ export async function boot() {
       sync: b.sync,
       engine: b.engine,
       models: b.models,
+      update: b.update || null,
       logs: b.logs || [],
       ...photoState(photos),
       sheets,
@@ -34,6 +35,7 @@ export async function boot() {
     applyAppearance(b.settings);
     if (!getState().ui.tabs.length) openTab({ type: 'welcome' }, { pinned: true });
     wireEvents();
+    runStartupActions();
     refreshJobs();
     invoke('print.printers').then((printers) => setState({ printers })).catch(() => {});
   } catch (e) {
@@ -139,6 +141,18 @@ function wireEvents() {
   });
   on('win:maximized', (maximized) => setUi({ maximized }));
   on('app:openFiles', (files) => importPaths(files));
+  on('update:state', onUpdateState);
+}
+
+/** Pulled once after events are wired: files from the command line, "What's new" after an update. */
+async function runStartupActions() {
+  try {
+    const s = await invoke('app.startupActions');
+    if (s?.whatsNew) openReleaseNotes(s.whatsNew.to, s.whatsNew.from);
+    if (s?.openFiles?.length) importPaths(s.openFiles);
+  } catch {
+    /* older main process */
+  }
 }
 
 // --------------------------------------------------------------- overlays
@@ -427,7 +441,91 @@ export async function retryGpu(model) {
   toast('info', `${model?.name || 'Models'} will try the GPU again on the next photo.`);
 }
 
+/** Open the cloud setup guide (one tab). Without a provider, pick the cloud app found on this PC. */
+export async function openCloudSetup(provider) {
+  let p = provider;
+  if (!p) {
+    try {
+      const d = await invoke('sync.detect');
+      p = d.syncedBy?.provider || d.roots?.[0]?.provider || ['google', 'onedrive', 'dropbox'].find((k) => d.installed?.[k]) || 'google';
+    } catch {
+      p = 'google';
+    }
+  }
+  const { tabs } = getState().ui;
+  for (const t of tabs) if (t.type === 'cloudSetup' && t.ref !== p) closeTab(t.id);
+  openTab({ type: 'cloudSetup', ref: p }, { pinned: true });
+}
+
 export async function restartEngine() {
   toast('info', 'Restarting processing engine…');
   await invoke('engine.restart');
+}
+
+// ---------------------------------------------------------------- updates
+let readyToastId = null;
+let progressToastId = null;
+
+function readyToast(u) {
+  if (readyToastId) dismissToast(readyToastId);
+  if (progressToastId) dismissToast(progressToastId); // "Downloading…" is out of date now
+  readyToastId = toast('success', `Version ${u.version} is downloaded. Restart ePhotography Studio to finish updating.`, {
+    timeout: 0,
+    actions: [
+      { label: 'Restart now', run: installUpdate },
+      { label: "What's new", run: () => openReleaseNotes(u.version) },
+    ],
+  });
+}
+
+function onUpdateState(u) {
+  const prev = getState().update;
+  setState({ update: u });
+  if (prev?.status === u.status && prev?.version === u.version) return;
+  if (u.status === 'ready') readyToast(u);
+  else if (u.status === 'available' && !(u.canInstall && u.mode === 'auto')) {
+    // ask-first mode (or running from source): say what's out and let the user decide
+    const actions = u.canInstall
+      ? [{ label: 'Download', run: downloadUpdate }, { label: "What's new", run: () => openReleaseNotes(u.version) }]
+      : [{ label: "What's new", run: () => openReleaseNotes(u.version) }, ...(u.releaseUrl ? [{ label: 'Download page', run: () => invoke('app.openExternal', u.releaseUrl) }] : [])];
+    toast('info', `ePhotography Studio ${u.version} is available.`, { actions, timeout: 15000 });
+  }
+  // background errors stay quiet (shown in the menu); manual checks report them in checkForUpdates
+}
+
+export async function checkForUpdates(manual = true) {
+  try {
+    const u = await invoke('update.check', { manual });
+    if (!manual) return u;
+    if (u.status === 'none') toast('success', `You're on the latest version (${getState().version}).`);
+    else if (u.status === 'error') toast('error', `Couldn't check for updates: ${u.error}`, { actions: [{ label: 'Try again', run: () => checkForUpdates(true) }] });
+    else if (u.status === 'disabled')
+      toast('info', u.error || 'Automatic updates are turned off.', { actions: u.mode === 'off' ? [{ label: 'Update settings', run: () => openSettings('update.') }] : undefined });
+    else if (u.status === 'ready') readyToast(u);
+    else if (u.status === 'downloading') progressToastId = toast('info', `Downloading version ${u.version}. You'll be asked to restart when it's ready.`);
+    return u;
+  } catch (e) {
+    if (manual) toast('error', `Couldn't check for updates: ${e.message}`);
+    return null;
+  }
+}
+
+export async function downloadUpdate() {
+  try {
+    await invoke('update.download');
+  } catch (e) {
+    toast('error', e.message);
+  }
+}
+
+export async function installUpdate() {
+  const ok = await invoke('update.install').catch(() => false);
+  if (!ok) toast('warn', 'The update is not ready to install yet.');
+}
+
+/** One release-notes tab at a time, like VS Code. `from` = the version the user updated from. */
+export function openReleaseNotes(to = getState().version, from = null) {
+  const ref = from ? `${from}..${to}` : to;
+  for (const t of getState().ui.tabs) if (t.type === 'releaseNotes' && t.ref !== ref) closeTab(t.id);
+  openTab({ type: 'releaseNotes', ref }, { pinned: true });
 }

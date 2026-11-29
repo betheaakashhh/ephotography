@@ -61,6 +61,9 @@ export const SETTINGS_SCHEMA = [
   { key: 'cloud.autoSync', category: 'Cloud', title: 'Sync automatically', type: 'boolean', default: true },
   { key: 'cloud.syncOriginals', category: 'Cloud', title: 'Upload original photos', type: 'boolean', default: true, description: 'Turn off to upload only cut-outs and print files (saves space).' },
   { key: 'cloud.linkHours', category: 'Cloud', title: 'Share-link validity (hours)', type: 'number', default: 72, min: 1, max: 168 },
+  { key: 'update.mode', category: 'Updates', title: 'App updates', type: 'enum', default: 'auto', options: [['auto', 'Download automatically, install on restart'], ['notify', 'Ask before downloading'], ['off', 'Off (check manually from Help → Check for Updates)']], description: 'New versions come from the studio\'s GitHub releases. Nothing installs while you are working - the update is applied the next time the app starts.' },
+  { key: 'update.showReleaseNotes', category: 'Updates', title: 'Show release notes after an update', type: 'boolean', default: true, description: 'Opens a "What\'s new" tab on the first start after an update.' },
+  { key: 'update.prerelease', category: 'Updates', title: 'Get beta versions', type: 'boolean', default: false, description: 'Also install releases marked as pre-release on GitHub.' },
 
   // --------------------------------------------------------------- Appearance
   { key: 'ui.accent', category: 'Appearance', title: 'Accent colour', type: 'enum', default: 'violet', options: [['violet', 'Violet'], ['cyan', 'Cyan'], ['blue', 'Blue'], ['emerald', 'Emerald'], ['amber', 'Amber'], ['rose', 'Rose']] },
@@ -81,7 +84,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'profile.pricePerSheet', category: 'Profile', title: 'Price per sheet (₹)', type: 'number', default: 60, min: 0, max: 100000 },
 ];
 
-export const SETTINGS_CATEGORIES = ['Processing', 'Photo', 'Print', 'Batch', 'Library', 'Cloud', 'Appearance', 'Profile'];
+export const SETTINGS_CATEGORIES = ['Processing', 'Photo', 'Print', 'Batch', 'Library', 'Cloud', 'Updates', 'Appearance', 'Profile'];
 
 export function defaultSettings() {
   const out = {};

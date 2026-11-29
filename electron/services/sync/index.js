@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseJson } from '../db.js';
+import { classifyFolder, detectSyncRoots, PROVIDERS } from './detect.js';
 import { FolderProvider, S3Provider } from './providers.js';
 
 const ENTITIES = ['folders', 'photos', 'sheets'];
@@ -80,6 +81,41 @@ export class SyncManager {
   async test() {
     this.provider = null;
     return this.getProvider().test();
+  }
+
+  // ------------------------------------------------- synced-folder helpers
+  /** Google Drive / OneDrive / Dropbox folders on this PC + which one the chosen folder is in. */
+  async detect(force = false) {
+    if (force || !this._detected || Date.now() - this._detected.at > 10_000) {
+      this._detected = { at: Date.now(), data: await detectSyncRoots() };
+    }
+    const { roots, installed } = this._detected.data;
+    const folder = this.settings.get('cloud.folderPath');
+    return { roots, installed, providers: PROVIDERS, folder, syncedBy: classifyFolder(folder, roots), prefix: this._prefix(), platform: process.platform };
+  }
+
+  async inspectFolder(folder) {
+    const d = await this.detect();
+    return { folder, syncedBy: classifyFolder(folder, d.roots), location: folder ? path.join(folder, this._prefix()) : null };
+  }
+
+  /** One-click setup: use `folder` (e.g. G:\My Drive) as the synced folder and create <prefix>/v1 in it. */
+  async useFolder(folder) {
+    if (!folder) throw new Error('Choose a folder first');
+    if (!fs.existsSync(folder)) throw new Error(`${folder} does not exist - is the cloud app signed in and running?`);
+    this.settings.setMany({ 'cloud.provider': 'folder', 'cloud.folderPath': folder });
+    this.provider = null;
+    const r = await this.test();
+    const location = path.join(folder, this._prefix());
+    fs.mkdirSync(path.join(location, 'v1'), { recursive: true }); // visible right away in Drive / OneDrive
+    const d = await this.detect(true);
+    this._emit();
+    this.log?.info?.(`Cloud: using ${location}${d.syncedBy ? ` (synced by ${d.syncedBy.label})` : ' (not inside a synced folder)'}`);
+    return { ...r, location, syncedBy: classifyFolder(folder, d.roots) };
+  }
+
+  _prefix() {
+    return this.settings.get('cloud.prefix') || 'ephotography';
   }
 
   status() {

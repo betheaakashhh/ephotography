@@ -29,11 +29,18 @@ export function buildApi(ctx) {
       batch: batch.summary(),
       sync: sync.status(),
       engine: { state: engine.state, info: ctx.engineInfo || null },
+      update: ctx.updater?.status() || null,
       dbDriver: ctx.db.driver,
       libraryRoot: paths.root,
       logs: log.recent(),
     }),
     'app.stats': () => library.stats(),
+    /** One-shot: files passed on the command line and the "What's new" range after an update. */
+    'app.startupActions': () => {
+      const s = ctx.startup || {};
+      ctx.startup = { openFiles: [], whatsNew: null };
+      return { openFiles: s.openFiles || [], whatsNew: s.whatsNew || null };
+    },
 
     // ------------------------------------------------------------- settings
     'settings.set': (key, value) => settings.set(key, value),
@@ -152,12 +159,29 @@ export function buildApi(ctx) {
     'sync.test': () => sync.test(),
     'sync.share': (entity, id) => sync.shareLink(entity, id),
     'sync.cleanup': () => sync.cleanup(),
+    'sync.detect': (force) => sync.detect(!!force),
+
+    // --------------------------------------------------------------- update
+    'update.status': () => ctx.updater.status(),
+    'update.check': (o) => ctx.updater.check({ manual: o?.manual !== false }),
+    'update.download': () => ctx.updater.download(),
+    'update.install': () => ctx.updater.install(),
+    'update.releaseNotes': (version, from) => ctx.updater.releaseNotes(version || app.getVersion(), from || null),
+    'sync.inspectFolder': (folder) => sync.inspectFolder(folder),
+    'sync.useFolder': (folder) => sync.useFolder(folder),
 
     // --------------------------------------------------------------- engine
     'engine.info': () => engine.call('engine.info'),
     'engine.restart': () => restartEngine(),
 
     // ----------------------------------------------------- dialogs & shell
+    // links in guides / release notes open in the user's browser (https only)
+    'app.openExternal': async (url) => {
+      const u = new URL(String(url));
+      if (u.protocol !== 'https:') throw new Error('Only https links can be opened');
+      await shell.openExternal(u.href);
+      return true;
+    },
     'dialog.importImages': async (folders = false) => {
       const r = await dialog.showOpenDialog(win(), {
         title: folders ? 'Import a folder of photos' : 'Import photos',

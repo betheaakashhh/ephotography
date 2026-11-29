@@ -1,5 +1,5 @@
 // Primary side bar views: Library, Queue, Print sheets, Cloud, Models.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { runCommand } from '../commands.js';
@@ -8,7 +8,7 @@ import {
   IcBatch, IcGrid, IcPrint, IcSheet, VscAdd, VscCheck, VscChevronRight, VscClearAll, VscCloud, VscCloudUpload, VscCollapseAll,
   VscDebugPause, VscDebugRestart, VscDebugStart, VscDebugStop, VscDesktopDownload, VscEdit, VscError, VscFileMedia, VscFilter,
   VscFolder, VscFolderLibrary, VscFolderOpened, VscLinkExternal, VscLoading, VscNewFolder, VscRefresh, VscSearch, VscSparkle, VscSync,
-  VscTrash, VscWand,
+  VscQuestion, VscTrash, VscWand, VscWarning,
 } from '../icons.jsx';
 import { ago, bytes, ms, rupees, stripExt } from '../lib/format.js';
 import { getState, setUi, useStore } from '../store.js';
@@ -488,12 +488,34 @@ function PrintView() {
 }
 
 // ================================================================== Cloud
+/** Google Drive / OneDrive / Dropbox folders found on this PC (re-checked when the folder changes). */
+function useSyncDetect(folderPath) {
+  const [det, setDet] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    invoke('sync.detect')
+      .then((d) => alive && setDet(d))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [folderPath]);
+  return det;
+}
+
+const SYNC_CHOICES = [
+  { id: 'google', title: 'Google Drive', text: 'Uses Google Drive for desktop and the Google account signed in to it.' },
+  { id: 'onedrive', title: 'OneDrive', text: 'Uses OneDrive (built into Windows) and your Microsoft / Outlook account.' },
+  { id: 'dropbox', title: 'Dropbox or another folder', text: 'Dropbox, iCloud, Synology, a NAS or a backup disk.' },
+];
+
 function CloudView() {
   const sync = useStore((s) => s.sync);
   const settings = useStore((s) => s.settings);
   const folders = useStore((s) => s.folders);
   const stats = useStore((s) => s.stats);
   const provider = settings['cloud.provider'];
+  const det = useSyncDetect(settings['cloud.folderPath']);
 
   if (provider === 'none' || !sync.configured) {
     return (
@@ -506,18 +528,28 @@ function CloudView() {
             <p>Nothing leaves your computer. Optionally make chosen folders available online - for backup, a second counter PC, or sending sheets to customers.</p>
           </div>
           <div className="col" style={{ padding: '0 12px 16px', gap: 8 }}>
-            <button type="button" className="choice" onClick={() => (A.setSetting('cloud.provider', 'folder'), A.openSettings('cloud.'))}>
-              <VscDesktopDownload />
-              <span>
-                <b>Synced folder</b>
-                <small>Google Drive, OneDrive or Dropbox desktop app. Free, no keys needed.</small>
-              </span>
-            </button>
+            <div className="sb-label">Use the cloud app you already have</div>
+            {SYNC_CHOICES.map((c) => {
+              const found = c.id === 'dropbox' ? det?.installed?.dropbox : det?.installed?.[c.id];
+              return (
+                <button key={c.id} type="button" className="choice" onClick={() => A.openCloudSetup(c.id === 'dropbox' && !det?.installed?.dropbox ? 'other' : c.id)}>
+                  {c.id === 'dropbox' ? <VscFolderOpened /> : <VscCloud />}
+                  <span>
+                    <b>
+                      {c.title}
+                      {found && <span className="found-tag">FOUND ON THIS PC</span>}
+                    </b>
+                    <small>{c.text} Free · guided setup.</small>
+                  </span>
+                </button>
+              );
+            })}
+            <div className="sb-label" style={{ marginTop: 6 }}>Advanced</div>
             <button type="button" className="choice" onClick={() => (A.setSetting('cloud.provider', 's3'), A.openSettings('cloud.'))}>
               <VscCloudUpload />
               <span>
                 <b>S3-compatible storage</b>
-                <small>Cloudflare R2 (10 GB free), Backblaze B2, AWS S3 or MinIO. Enables share links.</small>
+                <small>Cloudflare R2, Backblaze B2, AWS S3 or MinIO. Needs access keys; enables share links.</small>
               </span>
             </button>
           </div>
@@ -530,6 +562,7 @@ function CloudView() {
     <>
       <Header title="Cloud sync">
         <IconButton icon={<VscSync className={sync.syncing ? 'spin' : ''} />} label="Sync now" onClick={A.syncNow} />
+        {provider === 'folder' && <IconButton icon={<VscQuestion />} label="Cloud setup guide" onClick={() => A.openCloudSetup()} />}
         <IconButton icon={<VscEdit />} label="Cloud settings" onClick={() => A.openSettings('cloud.')} />
       </Header>
       <div className="sb-body">
@@ -541,6 +574,25 @@ function CloudView() {
               <span className="subtle" style={{ display: 'block', fontSize: 'var(--fs-xs)' }}>{provider === 'folder' ? settings['cloud.folderPath'] : settings['cloud.s3.bucket']}/{settings['cloud.prefix']}</span>
             </span>
           </div>
+          {provider === 'folder' && det && (det.syncedBy ? (
+            <div className="cloud-sync-note ok">
+              <VscCheck />
+              <span>
+                Uploaded by <b>{det.syncedBy.label}</b>
+                {det.syncedBy.account ? ` · ${det.syncedBy.account}` : ' · the account signed in to that app'}
+              </span>
+            </div>
+          ) : (
+            <div className="cloud-sync-note warn">
+              <VscWarning />
+              <span>
+                This folder isn't inside Google Drive, OneDrive or Dropbox, so files stay on this PC.{' '}
+                <button type="button" className="link-btn" onClick={() => A.openCloudSetup()}>
+                  Fix in setup guide
+                </button>
+              </span>
+            </div>
+          ))}
           <div className="kv">
             <span>Last sync</span>
             <b>{sync.syncing ? 'syncing…' : ago(sync.lastSync)}</b>

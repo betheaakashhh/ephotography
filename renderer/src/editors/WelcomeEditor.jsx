@@ -183,7 +183,7 @@ export function WelcomeEditor() {
                   <h3>Cloud backup (optional)</h3>
                   <p>{sync.configured ? `Connected · last sync ${ago(sync.lastSync)}` : 'Everything stays on this PC by default. Turn on to back up chosen folders or share sheets with customers.'}</p>
                   {!sync.configured && (
-                    <button type="button" className="btn sm" onClick={() => A.setView('cloud')}>
+                    <button type="button" className="btn sm" onClick={() => A.openCloudSetup()}>
                       <VscCloud /> Set up
                     </button>
                   )}

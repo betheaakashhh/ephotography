@@ -13,6 +13,7 @@
 │                                           ├─ models.js   downloads     │
 │                                           ├─ print.js    100 % print   │
 │                                           ├─ sync/       cloud (opt.)  │
+│                                           ├─ updater.js  GitHub updates│
 │                                           └─ engine.js ──┐             │
 └──────────────────────────────────────────────────────────┼─────────────┘
                                                            │ stdio, line-delimited JSON-RPC
@@ -96,16 +97,27 @@ Sync is local-first. Only rows the user marks "Available in cloud", or rows insi
 There are two providers:
 
 - **Folder**: any directory synced by Google Drive, OneDrive or Dropbox.
+  - `sync/detect.js` finds the sync roots and which account each one belongs to:
+    - Windows: Google Drive drive letters / `My Drive`, OneDrive from `HKCU\Software\Microsoft\OneDrive\Accounts`, Dropbox from `info.json`;
+    - macOS: `~/Library/CloudStorage`.
+  - `classifyFolder` tells the UI whether the chosen folder is actually uploaded.
+  - The guided **Cloud Setup** tab is `renderer/src/editors/CloudSetupEditor.jsx`.
 - **S3**: SigV4 written by hand with no SDK. Tested against the AWS signature test vectors. Supports R2, B2, AWS and MinIO, plus pre-signed share links.
 
 Conflicts are resolved by last writer wins on `updated_at`.
+
+## Updates
+
+`updater.js` wraps electron-updater and uses the GitHub provider from `build.publish`. It has three modes: auto-download, ask first, or off.
+
+After an update, `consumeVersionChange` (kv `app.lastVersion`) yields `{from, to}`. The renderer pulls it with `app.startupActions` and opens a **Release Notes** tab. That tab fetches the GitHub releases between the two versions, caches them for offline use, and renders them with a safe Markdown parser (no raw HTML). See [RELEASING.md](RELEASING.md).
 
 ## Security
 
 - The renderer runs with `contextIsolation`, `sandbox` and no Node access. The preload exposes only `invoke`, `on` and `pathForFile`.
 - A strict CSP is applied. Images load only from `ephoto:`, `data:` and `blob:`.
 - The `ephoto://lib/...` protocol serves files **inside the library folder only** (path containment check). It adds CORS headers so the canvas can read pixels for the brush and live preview.
-- New windows and external navigation are blocked.
+- New windows and in-app navigation are blocked. `https:` links (release notes, setup guide) open in the system browser.
 - Model downloads can be verified by SHA-256 (`npm run pin-models`).
 
 ## Performance notes

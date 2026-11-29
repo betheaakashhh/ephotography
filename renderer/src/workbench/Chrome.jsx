@@ -7,7 +7,8 @@ import { Kbd } from '../components/controls.jsx';
 import {
   IcBatch, IcPrint, Logo, VscAccount, VscBell, VscChromeClose, VscChromeMaximize, VscChromeMinimize, VscChromeRestore, VscCloud,
   VscCloudUpload, VscError, VscFiles, VscLayoutPanel, VscLayoutPanelOff, VscLayoutSidebarLeft, VscLayoutSidebarLeftOff, VscLoading,
-  VscPerson, VscSearch, VscSettingsGear, VscSparkle, VscSync, VscVm, VscWarning, VscCheck, VscDebugPause,
+  VscPerson, VscSearch, VscSettingsGear, VscSparkle, VscSync, VscVm, VscWarning, VscCheck, VscDebugPause, VscCloudDownload,
+  VscDebugRestart,
 } from '../icons.jsx';
 import { ago, initials } from '../lib/format.js';
 import { getState, setUi, useStore } from '../store.js';
@@ -75,14 +76,35 @@ const MENUS = {
   Help: () => [
     { label: 'Welcome', command: 'welcome.open' },
     { label: 'Keyboard Shortcuts', command: 'shortcuts.open' },
+    { label: 'Cloud Setup Guide', command: 'cloud.setup' },
+    { label: 'Show Release Notes', command: 'help.releaseNotes' },
     'sep',
     { label: 'Show Output Log', command: 'view.output' },
     { label: 'Open Log Folder', command: 'logs.open' },
     { label: 'Toggle Developer Tools', command: 'dev.tools' },
     'sep',
+    updateMenuItem(getState().update),
+    'sep',
     { label: 'About', run: showAbout },
   ],
 };
+
+/** The one menu entry that follows the updater: check → downloading → restart, like VS Code. */
+function updateMenuItem(u) {
+  switch (u?.status) {
+    case 'ready':
+      return { label: `Restart to Update (${u.version})`, run: A.installUpdate };
+    case 'downloading':
+      return { label: `Downloading Update… ${Math.round(u.percent || 0)}%`, disabled: true };
+    case 'available':
+      return u.canInstall ? { label: `Download Update (${u.version})`, run: A.downloadUpdate } : { label: `Update Available (${u.version})…`, run: () => A.openReleaseNotes(u.version) };
+    case 'checking':
+      return { label: 'Checking for Updates…', disabled: true };
+    default:
+      return { label: 'Check for Updates…', run: () => A.checkForUpdates(true) };
+  }
+}
+const updatePending = (u) => u?.status === 'ready' || u?.status === 'available';
 
 function showAbout() {
   const s = getState();
@@ -186,6 +208,7 @@ export function ActivityBar() {
   const sync = useStore((s) => s.sync);
   const models = useStore((s) => s.models);
   const settings = useStore((s) => s.settings);
+  const update = useStore((s) => s.update);
   const menu = useStore((s) => s.overlay.menu);
   const accountRef = useRef(null);
   const manageRef = useRef(null);
@@ -222,7 +245,7 @@ export function ActivityBar() {
         'sep',
         s.sync.configured
           ? { label: s.sync.syncing ? 'Syncing…' : `Cloud: synced ${ago(s.sync.lastSync)}`, icon: <VscCloud />, run: A.syncNow }
-          : { label: 'Turn on Cloud Backup…', icon: <VscCloudUpload />, command: 'cloud.settings' },
+          : { label: 'Turn on Cloud Backup…', icon: <VscCloudUpload />, command: 'cloud.setup' },
         { label: 'Data is stored locally on this PC', icon: <VscVm />, disabled: true },
       ],
       { placement: 'right-end', label: 'account', minWidth: 280, returnFocus: accountRef.current },
@@ -248,6 +271,8 @@ export function ActivityBar() {
         { label: 'Print Calibration Page', command: 'print.calibrate' },
         { label: 'Restart Processing Engine', command: 'engine.restart' },
         'sep',
+        updateMenuItem(getState().update),
+        { label: 'Show Release Notes', command: 'help.releaseNotes' },
         { label: 'About', run: showAbout },
       ],
       { placement: 'right-end', label: 'manage', minWidth: 260, returnFocus: manageRef.current },
@@ -277,8 +302,17 @@ export function ActivityBar() {
         <button ref={accountRef} type="button" className={`ab-item${menu?.label === 'account' ? ' open' : ''}`} aria-label="Account and studio profile" aria-haspopup="menu" title="Studio profile" onClick={openAccount}>
           <VscAccount />
         </button>
-        <button ref={manageRef} type="button" className={`ab-item${menu?.label === 'manage' ? ' open' : ''}`} aria-label="Manage" aria-haspopup="menu" title="Manage" onClick={openManage}>
+        <button
+          ref={manageRef}
+          type="button"
+          className={`ab-item${menu?.label === 'manage' ? ' open' : ''}`}
+          aria-label={updatePending(update) ? `Manage - update ${update.version} ${update.status === 'ready' ? 'ready to install' : 'available'}` : 'Manage'}
+          aria-haspopup="menu"
+          title={updatePending(update) ? `Manage · update ${update.version} ${update.status === 'ready' ? 'ready' : 'available'}` : 'Manage'}
+          onClick={openManage}
+        >
           <VscSettingsGear />
+          {updatePending(update) && <span className="ab-badge cyan">1</span>}
         </button>
       </div>
     </nav>
@@ -300,6 +334,7 @@ export function StatusBar() {
   const sheet = useStore((s) => (active?.type === 'sheet' ? s.sheets.find((x) => x.id === active.ref) : null));
   const specs = useStore((s) => s.specs);
   const models = useStore((s) => s.models);
+  const update = useStore((s) => s.update);
 
   const sys = engine.info?.system;
   const model = models.find((m) => m.id === settings['ai.model']);
@@ -395,6 +430,16 @@ export function StatusBar() {
         <IcPrint /> {printer}
       </button>
       <span className="sb-item" title="Photos in library">{stats.photos || 0} photos</span>
+      {update?.status === 'downloading' && (
+        <span className="sb-item" title={`Downloading ePhotography Studio ${update.version}`}>
+          <VscCloudDownload /> Update {Math.round(update.percent || 0)}%
+        </span>
+      )}
+      {update?.status === 'ready' && (
+        <button type="button" className="sb-item sb-update" onClick={A.installUpdate} title={`Restart to install ePhotography Studio ${update.version}`}>
+          <VscDebugRestart /> Restart to update
+        </button>
+      )}
       <button type="button" className="sb-item" aria-label="Notifications" title="Notifications" onClick={() => setUi({ panel: true, panelTab: 'output' })}>
         <VscBell />
       </button>
