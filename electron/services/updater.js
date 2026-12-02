@@ -67,6 +67,58 @@ export function consumeVersionChange(db, current) {
   return compareVersions(current, last) > 0 ? { from: last, to: current } : null; // downgrades: no notes
 }
 
+// ------------------------------------------------------------------ which repo?
+/** "github:o/r", "o/r", "https://github.com/o/r(.git)", "git+https://...", "git@github.com:o/r.git" -> { owner, repo } */
+export function parseGithubRepo(input) {
+  let v = input;
+  if (v && typeof v === 'object') v = v.url;
+  if (typeof v !== 'string') return null;
+  v = v.trim().replace(/^git\+/, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+  let m = /^(?:github:)?([\w.-]+)\/([\w.-]+)$/.exec(v);
+  if (!m) m = /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?(?:www\.)?github\.com[/:]([\w.-]+)\/([\w.-]+)$/i.exec(v);
+  if (!m) m = /^git@github\.com:([\w.-]+)\/([\w.-]+)$/i.exec(v);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+
+/** electron-builder writes resources/app-update.yml for electron-updater: "provider: github / owner: x / repo: y". */
+export function parseAppUpdateYml(text) {
+  const get = (k) => new RegExp(`^${k}:\\s*['"]?([^'"\\r\\n#]+?)['"]?\\s*$`, 'm').exec(String(text ?? ''))?.[1];
+  if ((get('provider') || 'github') !== 'github') return null;
+  const owner = get('owner');
+  const repo = get('repo');
+  return owner && repo ? { owner, repo } : null;
+}
+
+/**
+ * Find the GitHub repository that holds the releases. A packaged app cannot rely on package.json
+ * "build.publish" alone (electron-builder is free to leave it out of the copy inside the app), so
+ * the sources are tried in this order and the first one that has an owner and repo wins:
+ *   1. resources/app-update.yml     - written by electron-builder, the file electron-updater itself reads
+ *   2. package.json build.publish   - what electron-builder uploads to
+ *   3. package.json repository      - the standard npm field
+ * Returns { repo, source, checked } - repo is null when none has it; checked says what was looked at.
+ */
+export function resolveUpdateRepo({ pkg, resourcesPath, readText = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  const checked = [];
+  if (resourcesPath) {
+    const file = path.join(resourcesPath, 'app-update.yml');
+    try {
+      const repo = parseAppUpdateYml(readText(file));
+      checked.push(`${file}: ${repo ? 'ok' : 'no github owner/repo'}`);
+      if (repo) return { repo, source: 'app-update.yml', checked };
+    } catch (e) {
+      checked.push(`${file}: ${e.code || e.message}`);
+    }
+  }
+  const pub = [].concat(pkg?.build?.publish || []).find((p) => p?.provider === 'github' && p.owner && p.repo);
+  checked.push(`package.json build.publish: ${pub ? 'ok' : 'missing'}`);
+  if (pub) return { repo: { owner: pub.owner, repo: pub.repo }, source: 'package.json build.publish', checked };
+  const fromRepoField = parseGithubRepo(pkg?.repository);
+  checked.push(`package.json repository: ${fromRepoField ? 'ok' : 'missing'}`);
+  if (fromRepoField) return { repo: fromRepoField, source: 'package.json repository', checked };
+  return { repo: null, source: null, checked };
+}
+
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 
 export class UpdateService extends EventEmitter {
@@ -103,7 +155,7 @@ export class UpdateService extends EventEmitter {
 
   async init() {
     if (!this.repo) {
-      this._set({ status: 'disabled', error: 'No GitHub repository configured for updates (package.json → build.publish).' });
+      this._set({ status: 'disabled', error: 'No GitHub repository configured for updates. Add "repository" (or build.publish) to package.json.' });
       return;
     }
     if (this.isPackaged) {

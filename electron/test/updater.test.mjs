@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compareVersions, consumeVersionChange, friendlyUpdateError, releasesBetween, UpdateService } from '../services/updater.js';
+import { compareVersions, consumeVersionChange, friendlyUpdateError, parseAppUpdateYml, parseGithubRepo, releasesBetween, resolveUpdateRepo, UpdateService } from '../services/updater.js';
 import { openDatabase } from '../services/db.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ephoto-upd-'));
@@ -180,4 +180,38 @@ test('no repo configured -> disabled, no network', async () => {
   const up = new UpdateService({ currentVersion: '2.0.0', repo: null, isPackaged: true, settings: fakeSettings(), timers: noTimers, fetchImpl: async () => assert.fail('no fetch') });
   await up.init();
   assert.equal(up.status().status, 'disabled');
+});
+
+test('repo is found in a packaged app even when package.json has no "build" section', () => {
+  const yml = 'provider: github\nowner: betheaakashhh\nrepo: ephotography\nupdaterCacheDirName: ephotography-studio-updater\n';
+  const read = (f) => {
+    if (path.basename(f) === 'app-update.yml') return yml;
+    throw Object.assign(new Error('nope'), { code: 'ENOENT' });
+  };
+  // what a packaged app can see: package.json without "build" (electron-builder may leave it out)
+  const a = resolveUpdateRepo({ pkg: { name: 'x', version: '2.1.1' }, resourcesPath: 'R', readText: read });
+  assert.deepEqual(a.repo, { owner: 'betheaakashhh', repo: 'ephotography' });
+  assert.equal(a.source, 'app-update.yml');
+  // no app-update.yml: package.json build.publish
+  const b = resolveUpdateRepo({ pkg: { build: { publish: [{ provider: 'github', owner: 'o', repo: 'r' }] } }, resourcesPath: 'R', readText: () => { throw new Error('missing'); } });
+  assert.deepEqual(b.repo, { owner: 'o', repo: 'r' });
+  assert.equal(b.source, 'package.json build.publish');
+  // neither: the standard "repository" field
+  const c = resolveUpdateRepo({ pkg: { repository: { type: 'git', url: 'git+https://github.com/betheaakashhh/ephotography.git' } }, readText: () => { throw new Error('x'); } });
+  assert.deepEqual(c.repo, { owner: 'betheaakashhh', repo: 'ephotography' });
+  assert.equal(c.source, 'package.json repository');
+  // nothing at all: null, and it says what was looked at
+  const d = resolveUpdateRepo({ pkg: {}, resourcesPath: 'R', readText: () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } });
+  assert.equal(d.repo, null);
+  assert.equal(d.checked.length, 3);
+});
+
+test('repository formats and app-update.yml parsing', () => {
+  for (const v of ['github:a/b', 'a/b', 'https://github.com/a/b', 'https://www.github.com/a/b.git', 'git+https://github.com/a/b.git', 'git@github.com:a/b.git', { url: 'https://github.com/a/b/' }]) {
+    assert.deepEqual(parseGithubRepo(v), { owner: 'a', repo: 'b' }, JSON.stringify(v));
+  }
+  for (const v of [null, '', 'https://gitlab.com/a/b', 'not a repo', 42]) assert.equal(parseGithubRepo(v), null, String(v));
+  assert.deepEqual(parseAppUpdateYml('owner: "a"\r\nrepo: b\r\nprovider: github\r\n'), { owner: 'a', repo: 'b' });
+  assert.equal(parseAppUpdateYml('provider: generic\nurl: https://x\n'), null);
+  assert.equal(parseAppUpdateYml('provider: github\nowner: a\n'), null);
 });
