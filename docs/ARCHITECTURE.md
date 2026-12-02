@@ -55,6 +55,32 @@ engine photo.compose (on demand / after batch):
 
 The renderer draws the **same** composite live on a canvas (`renderer/src/lib/composite.js` mirrors `compose.py`), so every slider updates instantly. The engine only renders the high-resolution file when it is needed for print or export. Any edit deletes the cached `final.jpg`, so a stale print can't happen.
 
+## Editing the original (the image editor)
+
+Image edits are applied to the **original** before background removal, so a crop or a lighter exposure also changes what the AI sees. An edit is a small JSON object, the *develop* (`shared/develop.js`), stored in `photos.edit_json.develop`. The original file is never touched.
+
+```
+develop = { geometry: { rotate, flipH, flipV, angle, perspective | corners, crop, aspect },
+            adjust:   { exposure … vignette, mono },
+            retouch:  [ { t: heal | clone | redeye, p: [[x,y]…], r, src? } ] }
+```
+
+All positions and sizes are **normalised** (0–1 of the picture, brush radius relative to the long side), so the same edit gives the same picture on the 2400 px preview and on the full-size original.
+
+```
+Preview (UI)   engine develop.preview ─▶ 2400 px proxy of the original (+ retouch strokes applied, cached per prefix)
+               WebGL shader (renderer/src/lib/developGL.js): geometry + detail + tone + vignette  ─▶ live canvas
+Apply          main: developGeometry() ─▶ one 3x3 matrix M + output size
+               engine develop.render: retouch at full size ─▶ warpPerspective(M) ─▶ detail, tone in 256-row strips
+               ─▶ photos/<id>/edited.jpg ─▶ status back to "queued" ─▶ normal processing starts from edited.jpg
+```
+
+- **Geometry exists once.** `shared/develop.js` composes perspective, 90° rotation, flip, straightening and crop into a single homography. The engine and the shader only receive and apply the matrix, so they cannot disagree about what a crop means. `maxCrop`/`fitCrop` keep the crop inside the straightened picture.
+- **Tone exists twice, and is checked.** The GLSL in `developGL.js` and the numpy in `develop.py` are line-for-line twins. `node scripts/develop-parity/check.mjs` runs both on the same picture: the tone maths agrees to 1/255, and the blur-based filters (clarity, sharpen, denoise) stay within a few levels.
+- **Remove (heal)** picks a source patch from the texture around the stroke (24 directions × distances, scored on the ring of pixels around the hole), then blends it in with Poisson cloning (`seamlessClone`); strokes that touch the picture edge use a colour-matched feathered copy instead, with Telea inpainting as the last resort. The chosen offset is **saved in the stroke**, so the full-size render copies from exactly the patch you saw in the preview.
+- **Undo and revert.** The editor keeps an undo history of the develop object while open. Reverting (or applying an empty edit) deletes `edited.jpg` and processes the original again.
+- `edited.jpg` is synced with the photo's other files. `saveEdit()` ignores `develop`, so the photo editor can never overwrite image edits with an older copy.
+
 ## Sheets and printing
 
 `shared/layout.js` is pure maths and is shared by the UI preview and the main process:
@@ -74,7 +100,7 @@ The library folder (default: the app's data folder, configurable) holds:
 ```
 ephotography.db           SQLite: folders, photos, sheets, batch_jobs/items, kv, sync_state
 originals/ab/<sha>.jpg    content-addressed originals
-photos/<id>/              work.jpg, cutout.png, mask.png, thumb.jpg, final.jpg
+photos/<id>/              work.jpg, cutout.png, mask.png, thumb.jpg, final.jpg, edited.jpg (only after image edits)
 sheets/<id>/              sheet.jpg / sheet_pN.jpg, sheet.pdf
 exports/  tmp/
 ```

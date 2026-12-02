@@ -8,7 +8,10 @@
 from __future__ import annotations
 
 import io
+import itertools
 import os
+import threading
+import time
 from typing import Optional, Tuple
 
 import numpy as np
@@ -98,8 +101,40 @@ def _ensure_dir(path: str) -> None:
     os.makedirs(d, exist_ok=True)
 
 
+_tmp_counter = itertools.count()
+
+
+def _replace_with_retry(tmp: str, path: str, attempts: int = 12) -> None:
+    """``os.replace`` that rides out short Windows file locks.
+
+    On Windows a rename fails with WinError 32 / 5 while another process has the target open
+    for reading (the app showing the previous image, an antivirus scan, the indexer). Those
+    locks last milliseconds, so retry for about a second before giving up.
+    """
+    for i in range(attempts):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.02 * (i + 1))
+
+
 def _atomic_save(im: Image.Image, path: str, fmt: str, **kw) -> None:
-    """Write to a temp file then rename, so the UI never reads a half-written image."""
-    tmp = f"{path}.tmp-{os.getpid()}"
-    im.save(tmp, fmt, **kw)
-    os.replace(tmp, path)
+    """Write to a temp file then rename, so the UI never reads a half-written image.
+
+    The temp name is unique per call (process, thread and a counter). Two calls for the same
+    target can run at once (the editor asks for the same preview twice); with one shared temp
+    name they would write into the same file and the rename failed on Windows.
+    """
+    tmp = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}-{next(_tmp_counter)}"
+    try:
+        im.save(tmp, fmt, **kw)
+        _replace_with_retry(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise

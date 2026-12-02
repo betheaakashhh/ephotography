@@ -19,7 +19,7 @@ import { FolderProvider, S3Provider } from './providers.js';
 
 const ENTITIES = ['folders', 'photos', 'sheets'];
 const TABLE = { folders: 'folders', photos: 'photos', sheets: 'sheets' };
-const PHOTO_FILES = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg', 'final.jpg'];
+const PHOTO_FILES = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg', 'final.jpg', 'edited.jpg'];
 const MIME = { '.jpg': 'image/jpeg', '.png': 'image/png', '.pdf': 'application/pdf', '.json': 'application/json' };
 const now = () => Date.now();
 

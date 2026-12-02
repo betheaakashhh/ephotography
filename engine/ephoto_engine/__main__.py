@@ -16,7 +16,7 @@ sys.stdout = sys.stderr
 from . import __version__  # noqa: E402
 from . import compose as composemod  # noqa: E402
 from . import face as facemod  # noqa: E402
-from . import imageio, pipeline, render, runtime  # noqa: E402
+from . import develop, imageio, pipeline, render, runtime  # noqa: E402
 from .rpc import Context, RpcError, Server  # noqa: E402
 
 server = Server(out=_PROTOCOL_OUT)
@@ -132,6 +132,20 @@ def image_inspect(p, ctx: Context):
         w, h = imageio.image_size(p["input"])
         out.update(width=w, height=h)
     return out
+
+
+@server.method("develop.preview")
+def develop_preview(p, ctx: Context):
+    """Image editor proxy + retouch strokes (heal / clone / red-eye) applied to it."""
+    pipeline.require(p, "input", "rawOut", "retouchedOut")
+    return develop.preview(p, ctx)
+
+
+@server.method("develop.render")
+def develop_render(p, ctx: Context):
+    """Full-size render of an image-editor edit (retouch, geometry, tone) into a JPEG."""
+    pipeline.require(p, "input", "out", "M", "outW", "outH")
+    return develop.render(p, ctx)
 
 
 @server.method("sheet.render")

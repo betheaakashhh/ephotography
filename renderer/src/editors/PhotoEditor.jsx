@@ -1,18 +1,21 @@
 // Photo editor: live, print-accurate preview + properties panel.
 //   Final    - exactly what prints (same crop maths as the engine, shared/crop.js)
 //   Cut-out  - the transparent subject; Erase / Restore brush for touch-ups
-//   Original - the uploaded photo with the crop frame drawn on it
+//   Original - the uploaded photo with the crop frame drawn on it; "Crop & rotate" edits the
+//              original itself (embedded ImageEditor), "Edit image" opens the full editor tab
 //   Compare  - before / after slider
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computeCrop, cropCorners } from '../../../shared/crop.js';
+import { describeDevelop, isIdentityDevelop } from '../../../shared/develop.js';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, ColorField, IconButton, Progress, Section, Segmented, Select, Slider, Stepper, TextInput, ToggleRow } from '../components/controls.jsx';
 import {
-  IcBrush, IcCompare, IcCrop, IcEraser, IcHead, IcPrint, IcSheet, VscCheck, VscCloud, VscDebugRestart, VscDiscard, VscError, VscExport,
+  IcAdjust, IcBrush, IcCompare, IcCrop, IcEraser, IcHead, IcPrint, IcSheet, VscCheck, VscCloud, VscDebugRestart, VscDiscard, VscError, VscExport,
   VscEye, VscInfo, VscLoading, VscMove, VscRefresh, VscScreenFull, VscWand, VscWarning, VscZoomIn,
 } from '../icons.jsx';
 import { applyCropTransform, drawChecker, loadImage, renderPhoto } from '../lib/composite.js';
+import { ImageEditor } from './ImageEditor.jsx';
 import { clamp, ms } from '../lib/format.js';
 import { useStore } from '../store.js';
 
@@ -29,13 +32,14 @@ function useImages(photo) {
   useEffect(() => {
     let alive = true;
     const u = photo.urls;
-    Promise.all([loadImage(u.work).catch(() => null), loadImage(u.cutout).catch(() => null), loadImage(u.original).catch(() => null)]).then(([work, cutout, original]) => {
+    // "original" = what background removal starts from: the image-editor result when there is one
+    Promise.all([loadImage(u.work).catch(() => null), loadImage(u.cutout).catch(() => null), loadImage(u.edited || u.original).catch(() => null)]).then(([work, cutout, original]) => {
       if (alive) setImgs({ work, cutout, original });
     });
     return () => {
       alive = false;
     };
-  }, [photo.urls.work, photo.urls.cutout, photo.urls.original]);
+  }, [photo.urls.work, photo.urls.cutout, photo.urls.original, photo.urls.edited]);
   return imgs;
 }
 
@@ -61,6 +65,7 @@ function PhotoEditorInner({ photo }) {
   const [guides, setGuides] = useState(true);
   const [brush, setBrush] = useState({ size: 36, hardness: 0.6 });
   const [maskDirty, setMaskDirty] = useState(false);
+  const [cropping, setCropping] = useState(false); // embedded crop & rotate of the original
   const dirty = useRef(false);
   const saveTimer = useRef(null);
   const imgs = useImages(photo);
@@ -100,6 +105,7 @@ function PhotoEditorInner({ photo }) {
   }, [jobs, photo.id]);
 
   const keyHandler = (e) => {
+    if (cropping) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     const k = e.key.toLowerCase();
     if (k === '1') setView('final');
@@ -130,6 +136,13 @@ function PhotoEditorInner({ photo }) {
     <div className="photo-editor" onKeyDown={keyHandler}>
       <div className="pe-stage-col">
         <div className="pe-toolbar" role="toolbar" aria-label="Photo tools">
+          {cropping ? (
+            <span className="row tb-cropping">
+              <IcCrop /> <b>Crop &amp; rotate the original photo</b>
+              <span className="subtle">Head-size framing for the print is applied again afterwards</span>
+            </span>
+          ) : (
+          <>
           <Segmented
             label="View"
             value={view}
@@ -150,6 +163,16 @@ function PhotoEditorInner({ photo }) {
               <IconButton icon={<VscMove />} label="Drag to reposition (arrow keys nudge, wheel zooms)" active={tool === 'move'} onClick={() => setTool('move')} />
               <IconButton icon={<IcHead />} label="Head-size guides (G)" active={guides} onClick={() => setGuides(!guides)} />
               <IconButton icon={<VscDiscard />} label="Reset position and size" onClick={() => setCrop({ headScale: 1, offsetX: 0, offsetY: 0, rotate: 0 })} />
+            </>
+          )}
+          {view === 'original' && (
+            <>
+              <button type="button" className="btn sm" onClick={() => setCropping(true)} title="Crop, rotate or straighten the original photo. Background removal runs again afterwards.">
+                <IcCrop /> Crop &amp; rotate
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => A.openImageEditor(photo.id)} title="Full image editor: adjustments, perspective, remove fingers and blemishes (Ctrl+I)">
+                <IcAdjust /> Edit image…
+              </button>
             </>
           )}
           {view === 'cutout' && done && (
@@ -176,11 +199,15 @@ function PhotoEditorInner({ photo }) {
           <button type="button" className="btn sm ghost" onClick={() => A.processPhotos([photo.id])} disabled={!!runningItem} title="Run background removal again (Ctrl+Enter)">
             <VscRefresh /> Re-process
           </button>
+          </>
+          )}
         </div>
 
         <div className="pe-stage" tabIndex={0} aria-label="Photo preview. Arrow keys move the subject, plus and minus change head size.">
-          {photo.status !== 'done' ? (
-            <ProcessingState photo={photo} item={runningItem} imgs={imgs} />
+          {cropping ? (
+            <ImageEditor id={photo.id} embedded onDone={() => setCropping(false)} />
+          ) : photo.status !== 'done' ? (
+            <ProcessingState photo={photo} item={runningItem} imgs={imgs} onCrop={() => setCropping(true)} />
           ) : !done ? (
             <div className="empty-state">
               <VscLoading className="spin big" />
@@ -190,7 +217,7 @@ function PhotoEditorInner({ photo }) {
           ) : view === 'cutout' ? (
             <CutoutView photo={photo} imgs={imgs} tool={tool} brush={brush} onDirty={setMaskDirty} checker={settings['ui.checkerboard'] !== false} />
           ) : view === 'original' ? (
-            <OriginalView imgs={imgs} crop={cropRes.crop} face={face} />
+            <OriginalView imgs={imgs} crop={cropRes.crop} face={face} edited={!!photo.urls.edited} />
           ) : (
             <CompareView imgs={imgs} crop={cropRes.crop} edit={edit} spec={spec} />
           )}
@@ -203,7 +230,7 @@ function PhotoEditorInner({ photo }) {
 }
 
 // ------------------------------------------------------------ processing
-function ProcessingState({ photo, item, imgs }) {
+function ProcessingState({ photo, item, imgs, onCrop }) {
   const st = photo.status;
   return (
     <div className="pe-processing">
@@ -224,6 +251,7 @@ function ProcessingState({ photo, item, imgs }) {
             <button type="button" className="btn primary" onClick={() => A.processPhotos([photo.id])}>
               <VscDebugRestart /> Try again
             </button>
+            <EditFirst photo={photo} onCrop={onCrop} />
           </>
         ) : (
           <>
@@ -233,8 +261,25 @@ function ProcessingState({ photo, item, imgs }) {
             <button type="button" className="btn primary lg" onClick={() => A.processPhotos([photo.id])}>
               <VscWand /> Remove background
             </button>
+            <EditFirst photo={photo} onCrop={onCrop} />
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function EditFirst({ photo, onCrop }) {
+  return (
+    <div className="pe-edit-first">
+      <span className="subtle">or edit the photo first</span>
+      <div className="row" style={{ gap: 6, justifyContent: 'center' }}>
+        <button type="button" className="btn sm" onClick={onCrop}>
+          <IcCrop /> Crop &amp; rotate
+        </button>
+        <button type="button" className="btn sm" onClick={() => A.openImageEditor(photo.id)}>
+          <IcAdjust /> Edit image…
+        </button>
       </div>
     </div>
   );
@@ -571,7 +616,7 @@ function CutoutView({ photo, imgs, tool, brush, onDirty, checker }) {
 }
 
 // ------------------------------------------------------------ original
-function OriginalView({ imgs, crop, face }) {
+function OriginalView({ imgs, crop, face, edited }) {
   const host = useRef(null);
   const canvas = useRef(null);
   const size = useSize(host);
@@ -624,7 +669,7 @@ function OriginalView({ imgs, crop, face }) {
         <canvas ref={canvas} className="pe-canvas" role="img" aria-label="Original photo with the crop frame" />
       </div>
       <div className="pe-hint">
-        <VscInfo /> Violet frame = what prints. Dots mark the detected top of hair, eye line and chin.
+        <VscInfo /> {edited ? 'Your edited photo. ' : ''}Violet frame = what prints. Dots mark the detected top of hair, eye line and chin.
       </div>
     </div>
   );
@@ -706,6 +751,11 @@ function InfoBar({ photo, spec, cropRes, view, maskDirty }) {
         </span>
       )}
       {photo.status === 'done' && Math.abs(cropRes.crop?.angle || 0) > 0.5 && <span className="subtle">Straightened {cropRes.crop.angle.toFixed(1)}°</span>}
+      {photo.edit?.develop && !isIdentityDevelop(photo.edit.develop) && (
+        <button type="button" className="link-btn row" style={{ gap: 4 }} onClick={() => A.openImageEditor(photo.id)} title="Open the image editor">
+          <IcAdjust /> Edited: {describeDevelop(photo.edit.develop)}
+        </button>
+      )}
       <span className="grow" />
       {maskDirty && view === 'cutout' && <Badge tone="warn">touch-up not applied</Badge>}
       {uniq.length === 0 && photo.status === 'done' && (
@@ -765,6 +815,7 @@ function Properties({ photo, edit, spec, specs, update, setCrop, cropRes, face }
             </button>
             <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>Drag the photo to move</span>
           </div>
+          <ImageEditsRow photo={photo} />
         </div>
       </Section>
 
@@ -904,6 +955,39 @@ function Properties({ photo, edit, spec, specs, update, setCrop, cropRes, face }
         </div>
       </Section>
     </aside>
+  );
+}
+
+/** Image-editor edits on the original (crop, adjustments, retouch): summary, edit, revert. */
+function ImageEditsRow({ photo }) {
+  const dev = photo.edit?.develop;
+  const has = dev && !isIdentityDevelop(dev);
+  const revert = async () => {
+    if (!(await A.confirmDialog({ title: 'Remove image edits?', message: 'Crop, adjustments and retouching are removed and the background is removed again from the original photo.', confirm: 'Remove edits', danger: true }))) return;
+    try {
+      const r = await invoke('photos.applyDevelop', photo.id, null);
+      A.toast('success', r?.reprocessing ? 'Back to the original photo. Removing the background again…' : 'Back to the original photo');
+    } catch (e) {
+      A.toast('error', e.message);
+    }
+  };
+  return (
+    <div className="pp-edits">
+      <div className="row" style={{ gap: 6 }}>
+        <IcAdjust />
+        <span className="grow ellipsis">{has ? `Edited: ${describeDevelop(dev)}` : 'Original photo, not edited'}</span>
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn sm" onClick={() => A.openImageEditor(photo.id)} title="Crop, perspective, adjustments, remove fingers and blemishes (Ctrl+I)">
+          <IcAdjust /> Edit image…
+        </button>
+        {has && (
+          <button type="button" className="btn sm ghost" onClick={revert}>
+            <VscDiscard /> Revert
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

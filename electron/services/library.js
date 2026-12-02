@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { computeCrop, mmToPx } from '../../shared/crop.js';
+import { developGeometry, isIdentityDevelop, normalizeDevelop, PROXY_MAX_SIDE } from '../../shared/develop.js';
 import { layoutSheet } from '../../shared/layout.js';
 import { parseJson } from './db.js';
 
@@ -154,6 +155,7 @@ export class Library {
         work: result && has('work.jpg') ? url(`${dir}/work.jpg`) : null,
         cutout: result && has('cutout.png') ? url(`${dir}/cutout.png`) : null,
         mask: result && has('mask.png') ? url(`${dir}/mask.png`) : null,
+        edited: has('edited.jpg') ? url(`${dir}/edited.jpg`) : null,
         final: has('final.jpg') ? `ephoto://lib/${dir}/final.jpg?v=${r.final_rev}` : null,
       },
     };
@@ -176,6 +178,7 @@ export class Library {
         ...(stored.caption || {}),
       },
       copies: stored.copies || this.settings.get('batch.copies') || 8,
+      develop: normalizeDevelop(stored.develop),
     };
   }
 
@@ -315,7 +318,10 @@ export class Library {
 
   saveEdit(id, edit) {
     const r = this._row(id);
-    const merged = { ...parseJson(r.edit_json, {}), ...edit };
+    // image-editor edits only change through applyDevelop (they need a re-render), so a photo
+    // editor that still holds an older copy can never overwrite them
+    const { develop: _ignored, ...patch } = edit || {};
+    const merged = { ...parseJson(r.edit_json, {}), ...patch };
     this.db.run('UPDATE photos SET edit_json=@e, updated_at=@t WHERE id=@id', { id, e: merged, t: now() });
     this._invalidateFinal(id);
     this._photoChanged(id);
@@ -327,6 +333,78 @@ export class Library {
   _invalidateFinal(id) {
     fs.rmSync(this.paths.photoFile(id, 'final.jpg'), { force: true });
     this.db.run('DELETE FROM kv WHERE key=@k', { k: `finalDpi:${id}` });
+  }
+
+  // --------------------------------------------------------- image editor
+  /** What background removal reads: the image-editor result if there is one, else the original. */
+  sourcePath(r) {
+    const edited = this.paths.photoFile(r.id, 'edited.jpg');
+    return fs.existsSync(edited) ? edited : this.paths.original(r.original_hash, r.original_ext);
+  }
+
+  /** Editor proxy of the ORIGINAL (~2400 px) with the retouch strokes applied by the engine. */
+  async developPreview(id, retouch = []) {
+    const r = this._row(id);
+    const dir = this.paths.photoDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    const res = await this.engine.call('develop.preview', {
+      input: this.paths.original(r.original_hash, r.original_ext),
+      rawOut: path.join(dir, 'proxy.jpg'),
+      retouchedOut: path.join(dir, 'proxy-retouch.jpg'),
+      maxSide: PROXY_MAX_SIDE,
+      retouch: normalizeDevelop({ retouch }).retouch,
+    });
+    const stamp = (f) => `ephoto://lib/photos/${id}/${f}?v=${Math.round(fs.statSync(path.join(dir, f)).mtimeMs)}`;
+    return {
+      raw: { url: stamp('proxy.jpg'), width: res.raw.width, height: res.raw.height },
+      retouched: res.retouched ? { url: stamp('proxy-retouch.jpg') } : null,
+      full: res.full,
+      retouch: res.retouch,
+    };
+  }
+
+  /**
+   * Save an image-editor edit: render it at full size into edited.jpg (or remove it when the edit
+   * is empty). Returns whether background removal has to run again.
+   */
+  async applyDevelop(id, develop, { onProgress } = {}) {
+    const r = this._row(id);
+    const d = normalizeDevelop(develop);
+    const edited = this.paths.photoFile(id, 'edited.jpg');
+    fs.mkdirSync(this.paths.photoDir(id), { recursive: true });
+    if (isIdentityDevelop(d)) fs.rmSync(edited, { force: true });
+    else {
+      const G = developGeometry(d.geometry, r.width, r.height);
+      if (G.outW < 16 || G.outH < 16) throw new Error('The crop is too small');
+      await this.engine.call(
+        'develop.render',
+        {
+          input: this.paths.original(r.original_hash, r.original_ext),
+          out: edited,
+          W: r.width,
+          H: r.height,
+          M: G.M,
+          outW: G.outW,
+          outH: G.outH,
+          adjust: d.adjust,
+          retouch: d.retouch,
+          proxyLong: PROXY_MAX_SIDE,
+          quality: 95,
+        },
+        { onProgress },
+      );
+    }
+    const stored = parseJson(r.edit_json, {});
+    this.db.run('UPDATE photos SET edit_json=@e, updated_at=@t WHERE id=@id', { id, e: { ...stored, develop: isIdentityDevelop(d) ? undefined : d }, t: now() });
+    this._invalidateFinal(id);
+    if (r.status !== 'done') {
+      // not processed yet: the gallery thumbnail should show the edited picture
+      await this.engine.call('image.inspect', { input: this.sourcePath(r), thumb: this.paths.photoFile(id, 'thumb.jpg'), size: 320 }).catch(() => {});
+    }
+    this._photoChanged(id);
+    this.bus.emit('sync:dirty');
+    const reprocess = r.status === 'done' || r.status === 'error' || (r.status === 'new' && !!this.settings.get('ai.autoProcess'));
+    return { photo: this.photo(id), reprocess };
   }
 
   // ------------------------------------------------------------ processing
@@ -356,7 +434,8 @@ export class Library {
     this._photoChanged(id);
     try {
       let result = null;
-      if (!force) {
+      const edited = fs.existsSync(this.paths.photoFile(id, 'edited.jpg'));
+      if (!force && !edited) {
         const twin = this.db.get(
           `SELECT id, result_json FROM photos WHERE original_hash=@h AND id<>@id AND status='done' AND model=@m AND deleted=0 LIMIT 1`,
           { h: r.original_hash, id, m: modelId },
@@ -372,7 +451,7 @@ export class Library {
         const call = this.engine.call(
           'photo.process',
           {
-            input: this.paths.original(r.original_hash, r.original_ext),
+            input: this.sourcePath(r),
             outDir: dir,
             model: opts.model,
             device: opts.device,

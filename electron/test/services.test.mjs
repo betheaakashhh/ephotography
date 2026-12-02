@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { openDatabase } from '../services/db.js';
 import { LibraryPaths } from '../services/paths.js';
 import { Settings } from '../services/settings.js';
@@ -16,6 +17,7 @@ import { SyncManager } from '../services/sync/index.js';
 import { engineCommand } from '../services/engine.js';
 import { EngineClient } from '../services/engine-client.js';
 import { ModelManager } from '../services/models.js';
+import { DEFAULT_ADJUST, developGeometry, isIdentityDevelop, normalizeDevelop } from '../../shared/develop.js';
 import { signRequest, presignUrl, EMPTY_SHA256 } from '../services/sync/sigv4.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -24,7 +26,9 @@ const specs = J('shared/specs.json');
 const papers = J('shared/papers.json');
 const SAMPLES = (process.env.SAMPLES || '').split(path.delimiter).filter(Boolean);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ephoto-test-'));
-const engine = new EngineClient({ ...engineCommand({ isPackaged: false, appRoot: root }), restart: false });
+const engineCmd = engineCommand({ isPackaged: false, appRoot: root });
+const engine = new EngineClient({ ...engineCmd, restart: false });
+const stacks = []; // every stack opened by a test, so the databases can be closed before the temp folder is removed
 const quietLog = { info() {}, warn() {}, error() {}, engine() {} };
 const noModels = { resolve: () => null, list: () => [] };
 
@@ -36,11 +40,21 @@ async function makeStack(name) {
   const db = await openDatabase(path.join(paths.root, 'ephotography.db'), { preferNative: false });
   const library = new Library({ db, paths, engine, settings, models: noModels, specs: specs.specs, papers: papers.papers, bus, log: quietLog });
   const batch = new BatchQueue({ db, library, settings, bus, log: quietLog });
-  return { dir, bus, settings, paths, db, library, batch };
+  const stack = { dir, bus, settings, paths, db, library, batch };
+  stacks.push(stack);
+  return stack;
 }
 
 before(async () => { await engine.start(); });
-after(async () => { await engine.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+after(async () => {
+  await engine.stop();
+  // Windows will not delete a database file that is still open, so close everything first
+  for (const s of stacks) {
+    try { s.sync?.dispose(); } catch { /* already disposed */ }
+    try { s.db.close(); } catch { /* already closed */ }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 test('SigV4 matches the AWS documentation example (GET object)', () => {
   const h = signRequest({
@@ -157,6 +171,66 @@ test('cloud sync between two PCs through a synced folder', { skip: !SAMPLES.leng
   await B.sync.sync();
   assert.equal(B.library.photos().length, 0, 'delete propagates');
   A.sync.dispose(); B.sync.dispose();
+});
+
+test('image editor: preview, apply (crop + adjust + remove), revert', async () => {
+  const A = await makeStack('develop');
+  // synthetic 800x600 textured picture with a skin-coloured "finger" poking in from the bottom edge
+  const img = path.join(tmp, 'develop-src.jpg');
+  const py = [
+    'import cv2, numpy as np, sys',
+    'rng = np.random.default_rng(3)',
+    'yy, xx = np.mgrid[0:600, 0:800].astype(np.float32)',
+    'base = np.dstack([90 + 60 * xx / 800, 120 + 40 * yy / 600, 170 - 30 * xx / 800]) + rng.normal(0, 5, (600, 800, 3))',
+    'im = np.clip(base, 0, 255).astype(np.uint8)',
+    'cv2.ellipse(im, (400, 560), (34, 110), 0, 0, 360, (140, 172, 224), -1, cv2.LINE_AA)',
+    'cv2.imwrite(sys.argv[1], im, [cv2.IMWRITE_JPEG_QUALITY, 95])',
+  ].join('\n');
+  // the engine's own Python (EPHOTO_PYTHON, engine/.venv, or python): on Windows "python3" is only a Store shortcut
+  const made = spawnSync(engineCmd.command, ['-c', py, img]);
+  assert.equal(made.status, 0, String(made.stderr));
+  const imp = await A.library.importFiles([img], A.library.createFolder('Edit'));
+  const id = imp.ids[0];
+
+  // preview: a proxy of the original, no retouch yet
+  const p0 = await A.library.developPreview(id, []);
+  assert.ok(p0.raw.url.startsWith('ephoto://') && p0.raw.width === 800 && p0.raw.height === 600);
+  assert.equal(p0.retouched, null);
+  assert.deepEqual(p0.full, { width: 800, height: 600 });
+
+  // preview with a Remove stroke: the engine picks and returns the source patch, and gives a retouched proxy
+  const stroke = { t: 'heal', r: 60 / 800, p: [[0.5, 0.78], [0.5, 0.97]] };
+  const p1 = await A.library.developPreview(id, [stroke]);
+  assert.ok(p1.retouched?.url.startsWith('ephoto://'));
+  assert.ok(p1.retouch[0].src || p1.retouch[0].fill, 'resolved source is returned for the full-size render');
+
+  // apply: crop 4:5 around the finger, +exposure, remove the finger (using the resolved stroke)
+  const geometry = { crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.9 }, angle: 2 };
+  const dev = normalizeDevelop({ geometry, adjust: { exposure: 20, contrast: 10 }, retouch: p1.retouch });
+  const out = await A.library.applyDevelop(id, dev);
+  const G = developGeometry(dev.geometry, 800, 600);
+  const edited = A.paths.photoFile(id, 'edited.jpg');
+  assert.ok(fs.existsSync(edited), 'edited.jpg was written');
+  const meta = await engine.call('image.inspect', { input: edited });
+  assert.deepEqual([meta.width, meta.height], [Math.round(G.outW), Math.round(G.outH)]);
+  assert.equal(out.photo.edit.develop.adjust.exposure, 20);
+  assert.ok(out.photo.urls.edited, 'edited picture is exposed to the UI');
+  assert.equal(out.reprocess, !!A.settings.get('ai.autoProcess'), 'a new photo is queued only when auto-process is on');
+  assert.equal(A.library.sourcePath(A.library._row(id)), edited, 'processing now starts from the edited picture');
+
+  // saving the photo editor's own settings must not wipe the image edits
+  A.library.saveEdit(id, { headScale: 1.05, develop: null });
+  assert.equal(A.library.photo(id).edit.develop.adjust.exposure, 20);
+
+  // reverting returns to the original and removes the file
+  const back = await A.library.applyDevelop(id, null);
+  assert.equal(fs.existsSync(edited), false);
+  assert.equal(isIdentityDevelop(back.photo.edit.develop), true, 'no image edits left');
+  assert.equal(back.photo.urls.edited ?? null, null);
+  assert.deepEqual(back.photo.edit.develop.adjust, { ...DEFAULT_ADJUST, mono: false });
+
+  // too-small crop is refused
+  await assert.rejects(A.library.applyDevelop(id, { geometry: { crop: { x: 0, y: 0, w: 0.01, h: 0.01 } } }), /too small/);
 });
 
 test('GPU fallback is remembered per model and sent to the engine', async () => {

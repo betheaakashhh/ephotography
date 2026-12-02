@@ -76,6 +76,12 @@ export function buildApi(ctx) {
     'photos.process': (ids, opts = {}) => batch.enqueue(ids, opts),
     'photos.compose': (id, opts) => library.composePhoto(id, opts),
     'photos.saveMask': (id, bytes) => library.saveMask(id, Buffer.from(bytes)),
+    'photos.developPreview': (id, retouch) => library.developPreview(id, retouch),
+    'photos.applyDevelop': async (id, develop) => {
+      const r = await library.applyDevelop(id, develop);
+      if (r.reprocess) batch.enqueue([id], { name: r.photo.name });
+      return { photo: library.photo(id), reprocessing: r.reprocess };
+    },
     'photos.export': async (id, format = 'jpg') => {
       const p = library.photo(id);
       const dest = await saveDialog('Export print-ready photo', `${safeName(p.name)}_${p.edit.specId}.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
