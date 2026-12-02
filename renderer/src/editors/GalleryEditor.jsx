@@ -106,6 +106,7 @@ export function GalleryEditor({ folderRef }) {
                     const ids = sel ? selection : [id];
                     A.openMenu(e, [
                       { label: 'Open', run: () => A.openTab({ type: 'photo', ref: id }, { pinned: true }) },
+                      { label: 'Edit Image…', run: () => A.openImageEditor(id) },
                       { label: 'Remove Background', run: () => A.processPhotos(ids) },
                       { label: 'New Print Sheet', run: () => A.newSheet(ids) },
                       'sep',

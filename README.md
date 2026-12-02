@@ -1,22 +1,5 @@
 # ePhotography Studio
 
-<!-- readme-sync-bot:toc:start -->
-## Table of Contents
-
-- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
-- [Interface](#interface)
-- [Quick start (development)](#quick-start-development)
-- [Building installers](#building-installers)
-- [Tests](#tests)
-- [Project structure](#project-structure)
-- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
-- [Cloud (optional)](#cloud-optional)
-- [Updates](#updates)
-- [Troubleshooting](#troubleshooting)
-- [Tech Stack](#tech-stack)
-- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
-<!-- readme-sync-bot:toc:end -->
-
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -35,6 +18,7 @@ It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephoto
 | Sheets | 3/6/9/12 fixed | Any count on any paper, mixed sizes and people on one sheet, multi-page. Paper suggestions, cut lines or crop marks, 300/360/600/720 DPI, JPG + PDF. |
 | Printing | Download, then print from another app | Direct print at 100 % scale with paper size set, plus a calibration page so 35×45 mm prints as 35×45 mm. |
 | Storage | MongoDB / server disk | Local SQLite library on your PC. Optional cloud sync per folder or photo (Google Drive/OneDrive/Dropbox folder, or S3-compatible such as Cloudflare R2). |
+| Editing | None | Crop, rotate, straighten and perspective on the original photo, light and colour adjustments, and a retouch brush that removes fingers, blemishes and small objects. Works before or after background removal. The original is never changed. |
 | Many photos | One at a time | Persistent batch queue that survives restarts, with pause, resume and retry. Drop a whole folder. |
 
 ## Interface
@@ -43,10 +27,11 @@ The interface is a dark workbench in the style of VS Code:
 
 - **Activity bar**: Library, Queue, Print, Cloud and AI Models. **Account** and **Manage** (gear) sit at the bottom left, with popups for profile, today's stats, settings, accent colour, density, reduce motion and print calibration.
 - **Side bar**: folders and photos (drag to move, multi-select), batch queue, print sheets, cloud setup and models.
-- **Editor tabs** with preview behaviour (single-click previews, double-click pins), breadcrumbs, a **Photo editor** (Final, Cut-out brush, Original and Compare views) and a **Sheet editor** with a true-scale paper preview.
+- **Editor tabs** with preview behaviour (single-click previews, double-click pins), breadcrumbs, a **Photo editor** (Final, Cut-out brush, Original and Compare views), an **Image editor** (crop and rotate, adjust, retouch) and a **Sheet editor** with a true-scale paper preview.
 - **Bottom panel**: Output log, Queue table and Problems.
 - **Status bar**: engine and GPU state, sync, batch progress, DPI and printer.
 - **Command palette** (`Ctrl+Shift+P`) and quick open (`Ctrl+E`). Every action is a command with a keyboard shortcut (`Ctrl+/` lists them).
+- **Image editor** (`Ctrl+I`, or **Edit Image…** in the photo editor, the gallery menu and the command palette): crop with the shape of the photo size, 1:1, 4:5 and more; rotate, flip, straighten and fix perspective, with 4 corner points for documents; exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, sharpness, clarity, noise reduction, vignette, styles and Auto, with a histogram; a **Remove** brush for fingers and blemishes, a clone stamp and red-eye. In the photo editor's **Original** view, **Crop & rotate** opens just the crop tools right there. Pressing **Apply** saves the edit and removes the background again; head-size framing for the print is worked out afresh.
 - **Guide tabs**: **Cloud Setup** (step-by-step for Google Drive, OneDrive and Dropbox) and **Release Notes**, which opens by itself after an update.
 
 ---
@@ -101,6 +86,7 @@ npm run pin-models   # downloads each model once and writes sha256 into shared/m
 npm test             # crop maths, sheet layout, database, library, batch queue, cloud sync
 npm run test:engine  # end-to-end: real photo -> engine -> cut-out -> sheet (needs the venv)
 cd engine && .venv/Scripts/python -m unittest discover tests   # engine unit tests (macOS/Linux: .venv/bin/python)
+node scripts/develop-parity/check.mjs   # image editor: live preview (WebGL) and saved photo (numpy) give the same pixels; needs Playwright
 ```
 
 ---
@@ -115,13 +101,13 @@ electron/            main process (ESM)
   services/          db (SQLite), library, batch queue, engine client, models, print, settings, sync/
 renderer/            React 19 UI (Vite)
   src/workbench/     title bar, activity bar, side bar, editor area, panel, status bar, overlays
-  src/editors/       Photo, Sheet, Welcome, Gallery, Settings, Models, Profile, Shortcuts
+  src/editors/       Photo, Image (crop / adjust / retouch), Sheet, Welcome, Gallery, Settings, Models, Profile, Shortcuts
   src/mock/          in-browser demo backend
-shared/              used by both UI and main: crop.js, layout.js, specs.json, papers.json, models.json, settings schema
+shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, specs.json, papers.json, models.json, settings schema
 engine/              Python compute engine (stdio JSON-RPC)
-  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render
+  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, develop (image editor)
   assets/            face_yunet.onnx (bundled, 300 KB)
-scripts/             build-engine.mjs, pin-model-hashes.mjs
+scripts/             build-engine.mjs, pin-model-hashes.mjs, develop-parity/
 docs/                ARCHITECTURE.md, PRINTING_INDIA.md
 build/               app icon
 ```
@@ -186,21 +172,3 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | "Couldn't check for updates" | *No installable release has been published yet* means the release is still a draft or is missing `latest.yml`. Publish it. A 404 means the releases repo is private or `build.publish` points at the wrong repo. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
-
-## Tech Stack
-
-| Package | Version | Type |
-|---------|---------|------|
-| `electron-updater` | ^6.6.2 | dependency |
-
-<!-- readme-sync-bot:checklist:start -->
-## 📋 Recommended Sections Checklist
-
-_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
-
-- [ ] License
-- [ ] Author / Contact
-- [ ] Contributing Guidelines
-- [ ] Acknowledgements
-- [ ] Deployment
-<!-- readme-sync-bot:checklist:end -->

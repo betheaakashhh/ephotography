@@ -236,6 +236,20 @@ export function openTab(t, { pinned = false } = {}) {
   setUi({ tabs: next, active: id });
 }
 
+/** Open the image editor (crop, adjust, retouch) for a photo in its own tab. */
+export function openImageEditor(id = activePhotoId()) {
+  if (!id) return toast('info', 'Open or select a photo first');
+  openTab({ type: 'imageEditor', ref: id }, { pinned: true });
+}
+
+/** The photo the user is looking at: the active photo tab, else the first selected photo. */
+export function activePhotoId() {
+  const { ui } = getState();
+  const tab = ui.tabs.find((t) => t.id === ui.active);
+  if (tab && (tab.type === 'photo' || tab.type === 'imageEditor')) return tab.ref;
+  return selectedIds()[0] || null;
+}
+
 export function pinTab(id) {
   setUi((ui) => ({ tabs: ui.tabs.map((x) => (x.id === id ? { ...x, preview: false } : x)) }));
 }
@@ -346,7 +360,7 @@ export async function deletePhotos(ids) {
     if (!ok) return;
   }
   await invoke('photos.delete', ids);
-  for (const id of ids) closeTab(`photo:${id}`);
+  for (const id of ids) (closeTab(`photo:${id}`), closeTab(`imageEditor:${id}`));
   setUi({ selection: [] });
   refreshLibrary();
 }

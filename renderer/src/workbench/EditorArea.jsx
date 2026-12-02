@@ -5,6 +5,7 @@ import { IconButton, Kbd } from '../components/controls.jsx';
 import { CloudSetupEditor } from '../editors/CloudSetupEditor.jsx';
 import { parseNotesRef, ReleaseNotesEditor } from '../editors/ReleaseNotesEditor.jsx';
 import { GalleryEditor } from '../editors/GalleryEditor.jsx';
+import { ImageEditor } from '../editors/ImageEditor.jsx';
 import { ModelsEditor } from '../editors/ModelsEditor.jsx';
 import { PhotoEditor } from '../editors/PhotoEditor.jsx';
 import { ProfileEditor } from '../editors/ProfileEditor.jsx';
@@ -12,12 +13,12 @@ import { SettingsEditor } from '../editors/SettingsEditor.jsx';
 import { SheetEditor } from '../editors/SheetEditor.jsx';
 import { ShortcutsEditor } from '../editors/ShortcutsEditor.jsx';
 import { WelcomeEditor } from '../editors/WelcomeEditor.jsx';
-import { IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscCloud, VscEllipsis, VscRocket, VscPerson, VscSettingsGear, VscSparkle } from '../icons.jsx';
+import { IcAdjust, IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscCloud, VscEllipsis, VscRocket, VscPerson, VscSettingsGear, VscSparkle } from '../icons.jsx';
 import { stripExt } from '../lib/format.js';
 import { useStore } from '../store.js';
 
 function useTabMeta(tab) {
-  const photo = useStore((s) => (tab.type === 'photo' ? s.photos[tab.ref] : null));
+  const photo = useStore((s) => (tab.type === 'photo' || tab.type === 'imageEditor' ? s.photos[tab.ref] : null));
   const sheet = useStore((s) => (tab.type === 'sheet' ? s.sheets.find((x) => x.id === tab.ref) : null));
   const folder = useStore((s) => (tab.type === 'gallery' && tab.ref !== 'all' ? s.folders.find((f) => f.id === tab.ref) : null));
   switch (tab.type) {
@@ -32,6 +33,8 @@ function useTabMeta(tab) {
         busy: photo && (photo.status === 'processing' || photo.status === 'queued'),
         tooltip: photo?.name,
       };
+    case 'imageEditor':
+      return { title: `Edit: ${photo ? photo.customer || stripExt(photo.name) : 'photo'}`, icon: <IcAdjust style={{ color: 'var(--accent-text)' }} />, tooltip: photo ? `Image editor - ${photo.name}` : undefined };
     case 'sheet':
       return { title: sheet?.name || 'Print sheet', icon: <IcSheet style={{ color: 'var(--success)' }} /> };
     case 'settings':
@@ -101,11 +104,11 @@ function Tab({ tab, active }) {
 }
 
 function Breadcrumbs({ tab }) {
-  const photo = useStore((s) => (tab.type === 'photo' ? s.photos[tab.ref] : null));
+  const photo = useStore((s) => (tab.type === 'photo' || tab.type === 'imageEditor' ? s.photos[tab.ref] : null));
   const folder = useStore((s) => (photo?.folderId ? s.folders.find((f) => f.id === photo.folderId) : null));
   const sheet = useStore((s) => (tab.type === 'sheet' ? s.sheets.find((x) => x.id === tab.ref) : null));
   let crumbs = null;
-  if (photo) crumbs = ['Library', folder?.name || 'All photos', photo.name];
+  if (photo) crumbs = ['Library', folder?.name || 'All photos', photo.name, ...(tab.type === 'imageEditor' ? ['Image editor'] : [])];
   else if (sheet) crumbs = ['Print sheets', sheet.name];
   if (!crumbs) return null;
   return (
@@ -128,6 +131,8 @@ function Editor({ tab }) {
       return <GalleryEditor folderRef={tab.ref} />;
     case 'photo':
       return <PhotoEditor key={tab.ref} id={tab.ref} />;
+    case 'imageEditor':
+      return <ImageEditor key={tab.ref} id={tab.ref} />;
     case 'sheet':
       return <SheetEditor key={tab.ref} id={tab.ref} />;
     case 'settings':

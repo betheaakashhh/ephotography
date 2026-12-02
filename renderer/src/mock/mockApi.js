@@ -4,6 +4,7 @@
 //
 // Real sample photos can be injected with window.__EPHOTO_DEMO__ = { samples: [...] };
 // otherwise synthetic illustrated portraits are generated.
+import { normalizeDevelop } from '../../../shared/develop.js';
 import { layoutSheet } from '../../../shared/layout.js';
 import modelsFile from '../../../shared/models.json';
 import papersFile from '../../../shared/papers.json';
@@ -198,6 +199,7 @@ export function createMockApi() {
       adjust: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, ...(st.adjust || {}) },
       caption: { enabled: !!sp.captionDefault, name: p.customer || p.name.replace(/\.[^.]+$/, ''), date: new Date(p.createdAt).toLocaleDateString('en-GB'), heightRatio: 0.16, ...(st.caption || {}) },
       copies: st.copies || settings['batch.copies'] || 8,
+      develop: normalizeDevelop(st.develop),
     };
   }
   function dto(p) {
@@ -235,6 +237,7 @@ export function createMockApi() {
         work: done ? p.sample.work : null,
         cutout: done ? p.sample.cutout : null,
         mask: done ? p.sample.mask : null,
+        edited: null,
         final: null,
       },
     };
@@ -520,6 +523,23 @@ export function createMockApi() {
       return dto(p);
     },
     'photos.process': (ids, opts = {}) => startJob(ids, opts.name || `Batch of ${ids.length}`).id,
+    // image editor: the demo has no engine, so the proxy is the sample itself and retouch strokes
+    // are accepted but not painted (the desktop app heals them in the engine)
+    'photos.developPreview': async (id, retouch = []) => {
+      const p = findPhoto(id);
+      await wait(retouch.length ? 150 : 30);
+      const size = { width: p.sample.width, height: p.sample.height };
+      return { raw: { url: p.sample.original, ...size }, retouched: null, full: size, retouch: normalizeDevelop({ retouch }).retouch };
+    },
+    'photos.applyDevelop': async (id, develop) => {
+      const p = findPhoto(id);
+      await wait(500);
+      p.edit = { ...(p.edit || {}), develop: normalizeDevelop(develop) };
+      p.updatedAt = now();
+      emit('photo:updated', id);
+      log(`Image edits saved for ${p.name}`, 'info', 'engine');
+      return { photo: dto(p), reprocessing: false };
+    },
     'photos.compose': async (id) => {
       await wait(120);
       return dto(findPhoto(id));

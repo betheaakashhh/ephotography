@@ -10,9 +10,9 @@ export {
   VscGear, VscGithub, VscGlobe, VscHistory, VscHome, VscInfo, VscKebabVertical, VscKey, VscLayers, VscLayoutPanel,
   VscLayoutPanelOff, VscLayoutSidebarLeft, VscLayoutSidebarLeftOff, VscLibrary, VscLightbulb, VscLink, VscLinkExternal,
   VscListFlat, VscListUnordered, VscLoading, VscLock, VscMirror, VscMove, VscNewFolder, VscNote, VscOutput, VscPackage,
-  VscPassFilled, VscPerson, VscPin, VscPinned, VscPlay, VscPreview, VscPulse, VscQuestion, VscRefresh, VscRemove,
+  VscPassFilled, VscPerson, VscPin, VscPinned, VscPlay, VscPreview, VscPulse, VscQuestion, VscRedo, VscRefresh, VscRemove,
   VscReplace, VscReport, VscRocket, VscRootFolder, VscRunAll, VscSave, VscScreenFull, VscSearch, VscServerProcess,
-  VscSettingsGear, VscShield, VscSignOut, VscSparkle, VscSplitHorizontal, VscSymbolColor, VscSymbolRuler, VscSync,
+  VscSettings, VscSettingsGear, VscShield, VscSignOut, VscSparkle, VscSplitHorizontal, VscSymbolColor, VscSymbolRuler, VscSync,
   VscTag, VscTarget, VscTools, VscTrash, VscVm, VscWand, VscWarning, VscZoomIn, VscZoomOut,
 } from 'react-icons/vsc';
 
@@ -112,6 +112,84 @@ export const IcBackground = (p) => (
     <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" />
     <circle cx="8" cy="6.8" r="2.3" fill="currentColor" stroke="none" opacity=".35" />
     <path d="M3.8 14.5c.7-2 2.3-3.2 4.2-3.2s3.5 1.2 4.2 3.2" />
+  </S>
+);
+
+// ---- image editor
+export const IcRotateLeft = (p) => (
+  <S {...p}>
+    <rect x="5.5" y="6.5" width="8" height="8" rx="1" />
+    <path d="M2.5 9V6a3.5 3.5 0 0 1 3.5-3.5h3" />
+    <path d="M7.5 1l1.5 1.5L7.5 4" />
+  </S>
+);
+export const IcRotateRight = (p) => (
+  <S {...p}>
+    <rect x="2.5" y="6.5" width="8" height="8" rx="1" />
+    <path d="M13.5 9V6A3.5 3.5 0 0 0 10 2.5H7" />
+    <path d="M8.5 1L7 2.5 8.5 4" />
+  </S>
+);
+export const IcFlipH = (p) => (
+  <S {...p}>
+    <path d="M8 1v14" strokeDasharray="1.5 1.5" />
+    <path d="M6 3.5L1.5 12.5H6z" />
+    <path d="M10 3.5l4.5 9H10z" fill="currentColor" fillOpacity=".35" />
+  </S>
+);
+export const IcFlipV = (p) => (
+  <S {...p}>
+    <path d="M1 8h14" strokeDasharray="1.5 1.5" />
+    <path d="M3.5 6l9-4.5V6z" />
+    <path d="M3.5 10l9 4.5V10z" fill="currentColor" fillOpacity=".35" />
+  </S>
+);
+export const IcStraighten = (p) => (
+  <S {...p}>
+    <path d="M1.5 12.5h13" />
+    <path d="M3 11l10-6" />
+    <path d="M10 12.5a5 5 0 0 0-1-3" />
+  </S>
+);
+export const IcPerspective = (p) => (
+  <S {...p}>
+    <path d="M4.5 2.5h7l3 11h-13z" />
+    <path d="M8 2.5v11M3 8h10" opacity=".55" />
+  </S>
+);
+export const IcAdjust = (p) => (
+  <S {...p}>
+    <path d="M2 4h12M2 8h12M2 12h12" opacity=".55" />
+    <circle cx="10" cy="4" r="1.5" fill="var(--bg-editor, #1e1e24)" />
+    <circle cx="5" cy="8" r="1.5" fill="var(--bg-editor, #1e1e24)" />
+    <circle cx="11.5" cy="12" r="1.5" fill="var(--bg-editor, #1e1e24)" />
+  </S>
+);
+export const IcHeal = (p) => (
+  <S {...p}>
+    <rect x="1.2" y="5.3" width="13.6" height="5.4" rx="2.7" transform="rotate(-45 8 8)" />
+    <rect x="5.6" y="5.6" width="4.8" height="4.8" rx=".6" transform="rotate(-45 8 8)" />
+    <circle cx="7.3" cy="7.3" r=".4" fill="currentColor" stroke="none" />
+    <circle cx="8.7" cy="8.7" r=".4" fill="currentColor" stroke="none" />
+  </S>
+);
+export const IcClone = (p) => (
+  <S {...p}>
+    <path d="M6 1.5h4v3.2c0 1 .7 1.6 1.6 2.1l.4.2c.6.3 1 1 1 1.7V10H3v-1.3c0-.7.4-1.4 1-1.7l.4-.2C5.3 6.3 6 5.7 6 4.7z" />
+    <path d="M2 12.5h12M3.5 14.5h9" />
+  </S>
+);
+export const IcRedEye = (p) => (
+  <S {...p}>
+    <path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z" />
+    <circle cx="8" cy="8" r="2.2" fill="currentColor" fillOpacity=".35" />
+    <path d="M2 14L14 2" />
+  </S>
+);
+export const IcHistogram = (p) => (
+  <S {...p}>
+    <path d="M1.5 14.5h13" />
+    <path d="M2 14c1.5-1 2-6 3.5-6S7 12 8.5 12s1.5-9 3-9 1.5 9 3 11" />
   </S>
 );
 

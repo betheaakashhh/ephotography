@@ -1,0 +1,10 @@
+{
+  "neutral": {},
+  "light": { "exposure": 35, "contrast": 40, "highlights": -50, "shadows": 45, "whites": 20, "blacks": -25 },
+  "colour": { "temperature": 45, "tint": -30, "vibrance": 60, "saturation": -20 },
+  "neg": { "exposure": -40, "contrast": -60, "vibrance": -50, "saturation": 30, "blacks": 40, "whites": -30 },
+  "mono_vig": { "mono": true, "vignette": -70, "contrast": 20 },
+  "vig_pos": { "vignette": 60 },
+  "clarity": { "clarity": 80 },
+  "detail": { "denoise": 70, "sharpen": 60 }
+}

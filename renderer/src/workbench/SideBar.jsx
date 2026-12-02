@@ -5,7 +5,7 @@ import { invoke } from '../api.js';
 import { runCommand } from '../commands.js';
 import { Badge, IconButton, Progress, Section, Select, ToggleRow } from '../components/controls.jsx';
 import {
-  IcBatch, IcGrid, IcPrint, IcSheet, VscAdd, VscCheck, VscChevronRight, VscClearAll, VscCloud, VscCloudUpload, VscCollapseAll,
+  IcAdjust, IcBatch, IcGrid, IcPrint, IcSheet, VscAdd, VscCheck, VscChevronRight, VscClearAll, VscCloud, VscCloudUpload, VscCollapseAll,
   VscDebugPause, VscDebugRestart, VscDebugStart, VscDebugStop, VscDesktopDownload, VscEdit, VscError, VscFileMedia, VscFilter,
   VscFolder, VscFolderLibrary, VscFolderOpened, VscLinkExternal, VscLoading, VscNewFolder, VscRefresh, VscSearch, VscSparkle, VscSync,
   VscQuestion, VscTrash, VscWand, VscWarning,
@@ -109,6 +109,7 @@ function ExplorerView() {
     A.openMenu(e, [
       { label: many ? `${ids.length} photos selected` : 'Open', icon: <VscFileMedia />, disabled: many, run: () => A.openTab({ type: 'photo', ref: p.id }, { pinned: true }) },
       'sep',
+      { label: 'Edit Image…', icon: <IcAdjust />, keys: 'Mod+I', disabled: many, run: () => A.openImageEditor(p.id) },
       { label: p.status === 'done' && !many ? 'Re-process (remove background again)' : 'Remove Background', icon: <VscWand />, keys: 'Mod+Enter', run: () => A.processPhotos(ids) },
       { label: `New Print Sheet${many ? ` (${ids.length})` : ''}`, icon: <IcSheet />, keys: 'Mod+N', run: () => A.newSheet(ids) },
       {

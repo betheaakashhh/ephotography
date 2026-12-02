@@ -34,6 +34,7 @@ const MENUS = {
     { label: 'Select All Photos', command: 'photos.selectAll' },
     { label: 'Delete Selected', command: 'photos.delete' },
     'sep',
+    { label: 'Edit Image…', command: 'photo.editImage' },
     { label: 'Remove Background', command: 'photos.process' },
     { label: 'Process All Unprocessed', command: 'photos.processAll' },
     'sep',

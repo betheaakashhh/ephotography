@@ -1,0 +1,2262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ePhotography Studio — Documentation v2.1.1</title>
+<meta name="description" content="Complete documentation for ePhotography Studio v2.1.0 — offline passport, visa and ID photo software." />
+
+<style>
+/* ==========================================================================
+   1. THEME TOKENS
+   Two themes share one set of semantic variables. Switching the
+   data-theme attribute on <html> swaps every colour at once.
+   ========================================================================== */
+:root {
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --topbar-h: 62px;
+  --sidebar-w: 292px;
+  --transition: 180ms ease;
+}
+
+/* Dark theme (default) */
+:root[data-theme="dark"] {
+  --bg:            #0d1117;
+  --bg-elev:       #12171f;
+  --bg-elev-2:     #1a212b;
+  --bg-code:       #0a0e14;
+  --border:        #262d38;
+  --border-soft:   #1d242e;
+  --text:          #e6edf3;
+  --text-soft:     #b6c2cf;
+  --text-muted:    #7d8896;
+  --accent:        #a78bfa;
+  --accent-soft:   rgba(167, 139, 250, 0.14);
+  --accent-text:   #c4b5fd;
+  --link:          #7dd3fc;
+  --shadow:        0 8px 30px rgba(0, 0, 0, 0.45);
+  --ok:            #3fb950;
+  --warn:          #d29922;
+  --danger:        #f85149;
+  --table-head:    #161d27;
+  --table-alt:     #11161e;
+}
+
+/* Light theme */
+:root[data-theme="light"] {
+  --bg:            #ffffff;
+  --bg-elev:       #f7f8fa;
+  --bg-elev-2:     #eef1f5;
+  --bg-code:       #f2f4f7;
+  --border:        #dfe3e9;
+  --border-soft:   #e9ecf1;
+  --text:          #17202b;
+  --text-soft:     #3d4a5a;
+  --text-muted:    #6b7785;
+  --accent:        #6d4aff;
+  --accent-soft:   rgba(109, 74, 255, 0.09);
+  --accent-text:   #5b3ce0;
+  --link:          #0969da;
+  --shadow:        0 8px 30px rgba(20, 30, 50, 0.10);
+  --ok:            #1a7f37;
+  --warn:          #9a6700;
+  --danger:        #cf222e;
+  --table-head:    #f0f2f6;
+  --table-alt:     #fafbfc;
+}
+
+/* ==========================================================================
+   2. BASE
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--topbar-h) + 20px);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--text);
+  background: var(--bg);
+  transition: background var(--transition), color var(--transition);
+}
+
+::selection { background: var(--accent-soft); color: var(--text); }
+
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ==========================================================================
+   3. TOP BAR
+   ========================================================================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+  backdrop-filter: saturate(160%) blur(12px);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+.brand:hover { text-decoration: none; }
+
+.logo {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #38bdf8));
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.4px;
+  flex: none;
+}
+
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.brand-text strong { font-size: 14.5px; font-weight: 650; white-space: nowrap; }
+.brand-text small { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+
+.spacer { flex: 1 1 auto; }
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  flex: none;
+}
+.icon-btn:hover { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }
+.icon-btn svg { width: 18px; height: 18px; }
+
+.menu-btn { display: none; }
+
+/* Reading progress bar inside the top bar */
+.progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 0%;
+  background: var(--accent);
+  transition: width 90ms linear;
+}
+
+/* Theme icon visibility */
+[data-theme="dark"] .i-moon { display: none; }
+[data-theme="light"] .i-sun { display: none; }
+
+/* ==========================================================================
+   4. LAYOUT
+   ========================================================================== */
+.layout {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  align-items: start;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  position: sticky;
+  top: var(--topbar-h);
+  height: calc(100vh - var(--topbar-h));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elev);
+  padding: 18px 12px 40px;
+  scrollbar-width: thin;
+}
+.sidebar::-webkit-scrollbar { width: 9px; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9px; }
+.sidebar::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+.toc-search {
+  width: 100%;
+  padding: 8px 11px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.toc-search::placeholder { color: var(--text-muted); }
+.toc-search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.toc { display: flex; flex-direction: column; gap: 1px; }
+
+.toc-link {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.toc-link:hover { background: var(--bg-elev-2); color: var(--text); text-decoration: none; }
+
+.toc-link .num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  min-width: 16px;
+  text-align: right;
+  flex: none;
+}
+
+.toc-link.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+.toc-link.active .num { color: var(--accent); }
+
+.toc-link.hidden { display: none; }
+
+.sidebar-foot {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+/* ---------- Content ---------- */
+.content {
+  padding: 40px 48px 120px;
+  max-width: 1080px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   5. TYPOGRAPHY & CONTENT BLOCKS
+   ========================================================================== */
+.hero { margin-bottom: 46px; }
+
+.hero h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.16;
+  letter-spacing: -0.8px;
+  margin: 0 0 12px;
+  font-weight: 750;
+}
+
+.hero p {
+  font-size: 16.5px;
+  color: var(--text-soft);
+  max-width: 72ch;
+  margin: 0 0 18px;
+}
+
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  color: var(--text-soft);
+}
+.badge.accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+
+section.doc-section {
+  padding-top: 18px;
+  margin-bottom: 54px;
+  scroll-margin-top: calc(var(--topbar-h) + 18px);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 25px;
+  line-height: 1.25;
+  letter-spacing: -0.5px;
+  font-weight: 700;
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+h2 .sec-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.25px;
+  margin: 34px 0 10px;
+  color: var(--text);
+}
+
+h4 {
+  font-size: 14.5px;
+  font-weight: 650;
+  margin: 22px 0 8px;
+  color: var(--text-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+p { margin: 0 0 14px; color: var(--text-soft); }
+
+ul, ol { margin: 0 0 16px; padding-left: 22px; color: var(--text-soft); }
+li { margin-bottom: 6px; }
+li > ul, li > ol { margin-top: 6px; margin-bottom: 6px; }
+
+strong { color: var(--text); font-weight: 650; }
+
+hr { border: 0; border-top: 1px solid var(--border-soft); margin: 30px 0; }
+
+/* Inline code */
+code {
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  background: var(--bg-code);
+  border: 1px solid var(--border-soft);
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+/* Code blocks */
+pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  overflow-x: auto;
+  margin: 0 0 18px;
+  line-height: 1.55;
+  font-size: 12.8px;
+}
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-soft);
+  white-space: pre;
+  font-size: inherit;
+}
+
+/* Callout boxes */
+.callout {
+  display: flex;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elev);
+  margin: 0 0 20px;
+  font-size: 14px;
+  color: var(--text-soft);
+}
+.callout .ci { flex: none; font-size: 15px; line-height: 1.5; }
+.callout.tip { border-left-color: var(--ok); }
+.callout.warn { border-left-color: var(--warn); }
+.callout.info { border-left-color: var(--link); }
+.callout p:last-child { margin-bottom: 0; }
+.callout strong { color: var(--text); }
+
+/* ==========================================================================
+   6. TABLES
+   ========================================================================== */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 0 0 22px;
+  background: var(--bg-elev);
+  -webkit-overflow-scrolling: touch;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.4px;
+  min-width: 480px;
+}
+
+thead th {
+  background: var(--table-head);
+  text-align: left;
+  font-weight: 650;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: var(--text-muted);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-soft);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) td { background: var(--table-alt); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--accent-soft); }
+tbody td:first-child { color: var(--text); font-weight: 550; }
+
+/* ==========================================================================
+   7. FOOTER
+   ========================================================================== */
+.site-footer {
+  margin-top: 20px;
+  padding: 26px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  justify-content: space-between;
+}
+
+/* ==========================================================================
+   8. BACK TO TOP
+   ========================================================================== */
+.to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition: opacity var(--transition), transform var(--transition), visibility var(--transition);
+  z-index: 80;
+}
+.to-top.show { opacity: 1; visibility: visible; transform: none; }
+.to-top svg { width: 18px; height: 18px; }
+
+/* ==========================================================================
+   9. RESPONSIVE
+   ========================================================================== */
+@media (max-width: 1000px) {
+  .content { padding: 32px 28px 110px; }
+}
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+
+  .menu-btn { display: inline-grid; }
+
+  .sidebar {
+    position: fixed;
+    top: var(--topbar-h);
+    left: 0;
+    bottom: 0;
+    width: min(86vw, 320px);
+    height: auto;
+    z-index: 95;
+    transform: translateX(-102%);
+    transition: transform 220ms ease;
+    box-shadow: var(--shadow);
+  }
+  .sidebar.open { transform: translateX(0); }
+
+  .content { padding: 26px 18px 110px; }
+
+  h2 { font-size: 21px; }
+  .hero h1 { font-size: 27px; }
+}
+
+/* Backdrop shown behind the mobile sidebar */
+.backdrop {
+  position: fixed;
+  inset: var(--topbar-h) 0 0 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 94;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--transition), visibility var(--transition);
+}
+.backdrop.show { opacity: 1; visibility: visible; }
+
+/* Motion preference */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Focus visibility */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- ======================================================================
+     TOP BAR — brand, mobile menu toggle, theme switch
+     ====================================================================== -->
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open table of contents" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+    </svg>
+  </button>
+
+  <a class="brand" href="#overview">
+    <span class="logo">eP</span>
+    <span class="brand-text">
+      <strong>ePhotography Studio</strong>
+      <small>Documentation · v2.1.0</small>
+    </span>
+  </a>
+
+  <div class="spacer"></div>
+
+  <button class="icon-btn" id="themeBtn" aria-label="Switch to light theme" title="Switch theme">
+    <!-- Sun: shown in dark mode (click for light) -->
+    <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="4.2"/>
+      <path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/>
+    </svg>
+    <!-- Moon: shown in light mode (click for dark) -->
+    <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/>
+    </svg>
+  </button>
+
+  <div class="progress" id="progress" aria-hidden="true"></div>
+</header>
+
+<!-- ======================================================================
+     LAYOUT — sidebar + content
+     ====================================================================== -->
+<div class="layout">
+
+  <!-- ---------------- SIDEBAR / TABLE OF CONTENTS ---------------- -->
+  <aside class="sidebar" id="sidebar">
+    <input
+      type="search"
+      class="toc-search"
+      id="tocSearch"
+      placeholder="Filter sections…"
+      aria-label="Filter table of contents"
+      autocomplete="off" />
+
+    <nav class="toc" id="toc" aria-label="Table of contents">
+      <a class="toc-link" href="#overview"><span class="num">1</span>Overview</a>
+      <a class="toc-link" href="#getting-started"><span class="num">2</span>Getting started</a>
+      <a class="toc-link" href="#interface"><span class="num">3</span>The interface</a>
+      <a class="toc-link" href="#photos"><span class="num">4</span>Working with photos</a>
+      <a class="toc-link" href="#batch"><span class="num">5</span>Batch processing</a>
+      <a class="toc-link" href="#printing"><span class="num">6</span>Printing &amp; sizes</a>
+      <a class="toc-link" href="#models"><span class="num">7</span>AI models</a>
+      <a class="toc-link" href="#cloud"><span class="num">8</span>Cloud backup</a>
+      <a class="toc-link" href="#settings"><span class="num">9</span>Settings reference</a>
+      <a class="toc-link" href="#updates"><span class="num">10</span>Updates &amp; release notes</a>
+      <a class="toc-link" href="#data"><span class="num">11</span>Your data &amp; backups</a>
+      <a class="toc-link" href="#privacy"><span class="num">12</span>Privacy policy</a>
+      <a class="toc-link" href="#terms"><span class="num">13</span>Terms &amp; licences</a>
+      <a class="toc-link" href="#architecture"><span class="num">14</span>Architecture</a>
+      <a class="toc-link" href="#developers"><span class="num">15</span>For developers</a>
+      <a class="toc-link" href="#troubleshooting"><span class="num">16</span>Troubleshooting &amp; FAQ</a>
+      <a class="toc-link" href="#glossary"><span class="num">17</span>Glossary &amp; reference</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      ePhotography Studio <strong>2.1.0</strong><br />
+      Last updated 29 November 2026
+    </div>
+  </aside>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+
+  <!-- ---------------- MAIN CONTENT ---------------- -->
+  <main class="content" id="content">
+
+    <!-- ================= HERO ================= -->
+    <div class="hero">
+      <h1>ePhotography Studio — Complete Documentation</h1>
+      <p>
+        An offline desktop app that turns a customer's photo into a correctly sized, print-ready
+        passport, visa or ID photo. It removes the background, crops to the official size and prints
+        copies at true physical size. One PC does it all — no server, no paid API, no internet needed
+        after setup.
+      </p>
+      <div class="badges">
+        <span class="badge accent">Version 2.1.0</span>
+        <span class="badge">Offline first</span>
+        <span class="badge">True physical size</span>
+        <span class="badge">Windows · macOS · Linux builds</span>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         1. OVERVIEW
+         ================================================================ -->
+    <section class="doc-section" id="overview">
+      <h2><span class="sec-num">1</span>Overview</h2>
+
+      <p>This documentation is written for three readers:</p>
+      <ul>
+        <li><strong>Studio staff</strong> who use the app every day — sections 2–6.</li>
+        <li><strong>The studio owner or IT person</strong> who installs it and looks after data — sections 7–13.</li>
+        <li><strong>Developers</strong> who build, change or release it — sections 14–15.</li>
+      </ul>
+
+      <h3>What it does</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Area</th><th>What you get</th></tr></thead>
+          <tbody>
+            <tr><td>Background removal</td><td>AI cut-out on your own PC. Five models from 25 MB to 930 MB. Hair-level edges, no halo, plus a brush for touch-ups.</td></tr>
+            <tr><td>Cropping</td><td>Finds the face, chin, crown and eyes, straightens a tilted head and sizes the head to the official rule for each document.</td></tr>
+            <tr><td>Photo sizes</td><td>11 built-in sizes: India passport, visa/OCI, PAN, stamp, exam forms, plus Schengen/UK, US, UAE, Canada and China. You can add your own.</td></tr>
+            <tr><td>Backgrounds</td><td>Any colour, 10 presets (white, sky blue, red…), transparent PNG, or the original. Warns when a document needs white.</td></tr>
+            <tr><td>Print sheets</td><td>Any number of copies on 4×6, 5×7, A4 and 7 other papers. Mixed people and sizes on one sheet, cut lines or crop marks, 300–720 DPI, JPG and PDF.</td></tr>
+            <tr><td>Printing</td><td>Direct printing at 100% scale, plus a calibration page so 35×45 mm prints as exactly 35×45 mm.</td></tr>
+            <tr><td>Batches</td><td>Drop a school or office folder of hundreds of photos. The queue survives restarts and can be paused, resumed and retried.</td></tr>
+            <tr><td>Library</td><td>Folders, customers, search and history, all in a local database on your PC.</td></tr>
+            <tr><td>Cloud (optional)</td><td>Backup and second-PC access through Google Drive, OneDrive, Dropbox or S3-compatible storage. Nothing goes online unless you choose it.</td></tr>
+            <tr><td>Updates</td><td>Installs new versions from GitHub by itself and shows what changed after each update.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Design principles</h3>
+      <ol>
+        <li><strong>Offline first.</strong> Photos are processed on your PC. Only three things ever use the internet: AI model downloads, update checks and the cloud backup you switch on.</li>
+        <li><strong>True size.</strong> Every size is stored in millimetres and converted to pixels at the printer's DPI, so prints match the official dimensions.</li>
+        <li><strong>Fast at the counter.</strong> The AI only works on the head-and-shoulders area, the model stays loaded, and the GPU is used when there is one.</li>
+        <li><strong>Familiar workbench.</strong> The layout follows VS Code: an activity bar, side bar, tabs, a bottom panel, a status bar and a command palette. Every action has a keyboard shortcut.</li>
+        <li><strong>The studio owns the data.</strong> Everything lives in one library folder that you can copy, back up or move.</li>
+      </ol>
+    </section>
+
+    <!-- ================================================================
+         2. GETTING STARTED
+         ================================================================ -->
+    <section class="doc-section" id="getting-started">
+      <h2><span class="sec-num">2</span>Getting started</h2>
+
+      <p>Install the app, download one AI model, print one calibration page, and you are ready. This takes about 15 minutes, most of it the model download.</p>
+
+      <h3>System requirements</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Minimum</th><th>Recommended</th></tr></thead>
+          <tbody>
+            <tr><td>Operating system</td><td>Windows 10 (64-bit)</td><td>Windows 11 (64-bit)</td></tr>
+            <tr><td>Processor</td><td>4 cores</td><td>6+ cores, or any DirectX 12 graphics card</td></tr>
+            <tr><td>Memory (RAM)</td><td>4 GB (BiRefNet Lite or smaller)</td><td>8 GB or more (BiRefNet Portrait)</td></tr>
+            <tr><td>Free disk</td><td>1.5 GB plus your photos</td><td>3 GB plus your photos</td></tr>
+            <tr><td>Printer</td><td>Any photo printer with a Windows driver</td><td>Epson L-series, Canon or HP photo printer</td></tr>
+            <tr><td>Internet</td><td>Only to download a model and get updates</td><td>Same</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>macOS (11 or later) and 64-bit Linux builds can be made from the same code. Automatic updates on a Mac need a signed build (see section 10). The RAM and disk figures above are guidance, not measured limits.</p>
+
+      <h3>Install</h3>
+      <ol>
+        <li>Download <code>ePhotography-Studio-Setup-2.1.0.exe</code> from the project's GitHub <strong>Releases</strong> page.</li>
+        <li>Run it, choose an install folder and finish the wizard. The installer is not yet code-signed. If Windows shows <em>“Windows protected your PC”</em>, click <strong>More info → Run anyway</strong>. This happens only on the first install.</li>
+        <li>Open <strong>ePhotography Studio</strong> from the Start menu. The <strong>Welcome</strong> tab opens with a <em>Get set up</em> checklist.</li>
+      </ol>
+      <div class="callout info">
+        <span class="ci">ℹ️</span>
+        <p>Upgrading from 2.0.0? Install over the old version. Your library, settings and models are kept. Version 2.0.0 cannot update itself, so this one install is manual — after that, updates arrive automatically.</p>
+      </div>
+
+      <h3>First-time setup checklist</h3>
+      <ol>
+        <li><strong>Download an AI model.</strong> Click <strong>AI Models</strong> in the activity bar and download <strong>BiRefNet Portrait</strong> (930 MB, best hair edges). On a PC with 4 GB RAM or an old processor, choose <strong>BiRefNet Lite</strong> (215 MB) instead. No internet? See <em>Installing a model by hand</em> in section 7.</li>
+        <li><strong>Fill in your studio profile.</strong> Click the <strong>Account</strong> icon at the bottom left → <em>Studio profile</em>. Enter your studio name, phone and price per sheet. These appear on sheets and in today's earnings.</li>
+        <li><strong>Pick your printer and paper.</strong> Go to <strong>Settings → Print</strong> and set <em>Default printer</em>, <em>Default paper</em> (4×6 for most studios) and <em>Print resolution</em> (300 DPI for Canon/HP, 360 for Epson).</li>
+        <li><strong>Calibrate the printer once.</strong> Run <strong>Print → Print Calibration Page</strong>, measure the 100 mm line with a ruler and enter any correction in Settings (section 6).</li>
+        <li><strong>Optional: turn on cloud backup.</strong> Open <strong>Help → Cloud Setup Guide</strong> (section 8).</li>
+      </ol>
+
+      <h3>From photo to print in five steps</h3>
+      <ol>
+        <li><strong>Import.</strong> Press <code>Ctrl+O</code>, or drag photos or a folder onto the window. The background is removed automatically, a few seconds per photo.</li>
+        <li><strong>Check the crop.</strong> Click the photo to open it. The head is already sized for the default photo size (India Passport, 35×45 mm). Drag to adjust, or press <code>G</code> to show the head-size guides.</li>
+        <li><strong>Choose size and background.</strong> In the right-hand panel, pick a <em>Photo size</em> and a <em>Background</em> colour. Fill in the customer's name and phone if you want them on file.</li>
+        <li><strong>Make a sheet.</strong> Select one or more photos and press <code>Ctrl+N</code>. The sheet editor shows the paper at true scale. Set the copies per person; extra pages are added as needed.</li>
+        <li><strong>Print.</strong> Press <code>Ctrl+P</code>. The sheet prints at 100% scale on the paper size you chose. You can also save it as JPG or PDF.</li>
+      </ol>
+    </section>
+
+    <!-- ================================================================
+         3. THE INTERFACE
+         ================================================================ -->
+    <section class="doc-section" id="interface">
+      <h2><span class="sec-num">3</span>The interface</h2>
+
+      <p>The window is a dark workbench laid out like VS Code: you pick a view on the far left, browse in the side bar and work in tabs in the middle. A log panel sits underneath, and a status bar along the bottom shows what the app is doing.</p>
+
+      <h3>Parts of the window</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Part</th><th>Where</th><th>What it holds</th></tr></thead>
+          <tbody>
+            <tr><td>Title bar</td><td>Top</td><td>Menus (File, Edit, View, Go, Print, Help), the search box (<code>Ctrl+E</code>), layout toggles and window buttons.</td></tr>
+            <tr><td>Activity bar</td><td>Far left</td><td>Five views: <strong>Library</strong>, <strong>Queue</strong>, <strong>Print</strong>, <strong>Cloud</strong>, <strong>AI Models</strong>. <strong>Account</strong> and <strong>Manage</strong> (gear) sit at the bottom. A badge shows a count, for example photos waiting in the queue.</td></tr>
+            <tr><td>Side bar</td><td>Left of the editor</td><td>The chosen view: folders and photos, the batch queue, print sheets, cloud status or models. Drag photos between folders; use <code>Ctrl</code>/<code>Shift</code>+click to select several.</td></tr>
+            <tr><td>Editor area</td><td>Centre</td><td>Tabs: Photo, Sheet, Gallery, Settings, AI Models, Studio Profile, Keyboard Shortcuts, Cloud Setup, Release Notes and Welcome.</td></tr>
+            <tr><td>Panel</td><td>Below the editor (<code>Ctrl+J</code>)</td><td><strong>Output</strong> (the engine log), <strong>Queue</strong> (a table of batch jobs) and <strong>Problems</strong> (photos that failed or break a size rule).</td></tr>
+            <tr><td>Status bar</td><td>Bottom</td><td>Engine and GPU state, cloud sync, error and warning counts, batch progress, DPI, printer, photo count, update status and notifications.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Tabs</h3>
+      <ul>
+        <li><strong>Single-click</strong> opens a <em>preview</em> tab (shown in italics). The next single-click reuses it, so browsing doesn't pile up tabs.</li>
+        <li><strong>Double-click</strong>, or editing anything, pins the tab so it stays open.</li>
+        <li>Cloud Setup and Release Notes open as pinned tabs, one of each at a time.</li>
+        <li><code>Ctrl+W</code> closes a tab. <code>Ctrl+PageDown</code> and <code>Ctrl+PageUp</code> move between tabs.</li>
+      </ul>
+
+      <h3>Account and Manage popups (bottom left)</h3>
+      <ul>
+        <li><strong>Account</strong>: studio profile, today's photos, sheets and earnings, cloud status and <em>Turn on Cloud Backup…</em>.</li>
+        <li><strong>Manage</strong> (gear): Settings, Keyboard Shortcuts, accent colour, density, reduce motion, print calibration, Restart Processing Engine, the update item (<em>Check for Updates…</em> / <em>Restart to Update</em>), Release Notes and About. A badge on the gear means an update is ready.</li>
+      </ul>
+
+      <h3>Command palette</h3>
+      <p>Press <code>Ctrl+Shift+P</code> (or <code>F1</code>) and type any action, such as <em>print</em>, <em>cloud</em> or <em>calibration</em>. Every menu item and button is also a command. <code>Ctrl+E</code> jumps straight to a photo or sheet by name.</p>
+
+      <h3>Keyboard shortcuts</h3>
+      <p>On a Mac, <code>Ctrl</code> is <code>Cmd</code>. The full list is in <strong>Manage → Keyboard Shortcuts</strong> (<code>Ctrl+/</code>).</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
+          <tbody>
+            <tr><td>Command palette</td><td><code>Ctrl+Shift+P</code> or <code>F1</code></td></tr>
+            <tr><td>Go to photo or sheet</td><td><code>Ctrl+E</code></td></tr>
+            <tr><td>Import photos / import a folder</td><td><code>Ctrl+O</code> / <code>Ctrl+Shift+O</code></td></tr>
+            <tr><td>New folder</td><td><code>Ctrl+Shift+N</code></td></tr>
+            <tr><td>Remove background (selected)</td><td><code>Ctrl+Enter</code></td></tr>
+            <tr><td>Select all photos in the folder</td><td><code>Ctrl+A</code></td></tr>
+            <tr><td>Delete selected photos</td><td><code>Delete</code></td></tr>
+            <tr><td>New print sheet from selection</td><td><code>Ctrl+N</code></td></tr>
+            <tr><td>Print</td><td><code>Ctrl+P</code></td></tr>
+            <tr><td>Open gallery</td><td><code>Ctrl+G</code></td></tr>
+            <tr><td>Show Library / Queue / Print sheets</td><td><code>Ctrl+Shift+E</code> / <code>Ctrl+Shift+Q</code> / <code>Ctrl+Shift+L</code></td></tr>
+            <tr><td>Toggle side bar / panel</td><td><code>Ctrl+B</code> / <code>Ctrl+J</code></td></tr>
+            <tr><td>Settings</td><td><code>Ctrl+,</code></td></tr>
+            <tr><td>Close tab / next tab / previous tab</td><td><code>Ctrl+W</code> / <code>Ctrl+PageDown</code> / <code>Ctrl+PageUp</code></td></tr>
+            <tr><td>Zoom in / out / reset</td><td><code>Ctrl+=</code> / <code>Ctrl+-</code> / <code>Ctrl+0</code></td></tr>
+            <tr><td>Photo editor: erase / restore brush / view only</td><td><code>E</code> / <code>R</code> / <code>V</code></td></tr>
+            <tr><td>Photo editor: head-size guides</td><td><code>G</code></td></tr>
+            <tr><td>Developer tools</td><td><code>Ctrl+Shift+I</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Appearance</h3>
+      <p>The theme is dark only, chosen for long hours in a dim studio and for judging photo colours. You can change the accent colour (violet, cyan, blue, emerald, amber, rose), font size (11–18), density, side bar position and motion in <strong>Settings → Appearance</strong>.</p>
+    </section>
+
+    <!-- ================================================================
+         4. WORKING WITH PHOTOS
+         ================================================================ -->
+    <section class="doc-section" id="photos">
+      <h2><span class="sec-num">4</span>Working with photos</h2>
+
+      <p>Every photo you import goes into the <strong>Library</strong>. There it keeps the untouched original, the AI cut-out and your edits, so you can change size or background later without starting again.</p>
+
+      <h3>Library, folders and customers</h3>
+      <ul>
+        <li><strong>Folders</strong> group photos, for example <em>Walk-in customers</em>, <em>DPS School – Class 8</em> or <em>Sharma family</em>. Create one with <code>Ctrl+Shift+N</code> and drag photos between folders.</li>
+        <li><strong>All photos</strong> lists everything. The filter box searches by name, customer and phone.</li>
+        <li>Each photo can hold a <strong>customer name, phone number and notes</strong> in the <em>Customer</em> section of the photo editor.</li>
+        <li>The dot next to each photo shows its state: grey means waiting, cyan means processing, green means done, red means failed. A cloud icon means the photo is marked <em>Available in cloud</em>.</li>
+      </ul>
+
+      <h3>Importing</h3>
+      <ul>
+        <li>Press <code>Ctrl+O</code> for photos or <code>Ctrl+Shift+O</code> for a whole folder (sub-folders included). You can also drag files or folders onto the window, or open a photo <em>with</em> ePhotography Studio from Windows Explorer.</li>
+        <li>Supported formats: <strong>JPG, PNG, WebP, BMP, TIFF and HEIC/HEIF</strong> (iPhone photos).</li>
+        <li><strong>Duplicates are detected.</strong> Importing the same file twice stores the original once. If that photo was already processed, the result is reused instantly.</li>
+        <li>With <em>Remove background on import</em> switched on (the default), processing starts straight away.</li>
+      </ul>
+
+      <h3>Background removal</h3>
+      <p>The app first finds the face, then cuts out only the head-and-shoulders area with the AI model you chose. It then refines the edges and removes colour fringes. Section 7 explains how this works and which model to pick.</p>
+      <ul>
+        <li><code>Ctrl+Enter</code> runs it again on the selected photos, for example after switching models.</li>
+        <li>No model installed yet? The built-in <strong>Classic</strong> remover is used. It needs no download but only works well on plain walls.</li>
+      </ul>
+
+      <h3>The photo editor</h3>
+      <p>Click a photo to open it. The canvas has four views:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>View</th><th>Use it to</th></tr></thead>
+          <tbody>
+            <tr><td>Final</td><td>See exactly what will print: crop, background and caption. Drag to move, scroll to zoom, arrow keys to nudge.</td></tr>
+            <tr><td>Cut-out</td><td>Fix the mask with a brush. <strong>Erase</strong> (<code>E</code>) removes background that was left behind; <strong>Restore</strong> (<code>R</code>) brings back hair or clothing that was cut off. Brush size and softness are adjustable.</td></tr>
+            <tr><td>Original</td><td>See the original photo with the crop frame on top.</td></tr>
+            <tr><td>Compare</td><td>Drag a slider between before and after.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>The right-hand panel</h4>
+      <ol>
+        <li><strong>Photo size</strong>: choose one of the 11 built-in sizes or a custom size (section 6). Warnings appear when a rule is broken, for example <em>“Head is 74% of the photo – spec allows 80–85%”</em>.</li>
+        <li><strong>Adjust subject</strong>: head size, rotation and <em>Reset position and size</em>. <code>G</code> shows the allowed head and chin band.</li>
+        <li><strong>Background</strong>: 10 preset colours, a custom colour, a two-colour gradient, transparent, or <em>Keep original background</em>. If a document needs white, a warning says so (<em>“India Passport requires a white background”</em>).</li>
+        <li><strong>Name &amp; date strip</strong>: prints the name and date in a strip under the photo, as many exam forms ask. The date format is set in Settings → Photo.</li>
+        <li><strong>Customer</strong>: name, phone and notes.</li>
+        <li><strong>Print &amp; export</strong>: copies to print, and three save buttons.</li>
+      </ol>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Button</th><th>Produces</th></tr></thead>
+          <tbody>
+            <tr><td>Save print-ready JPG</td><td>The finished photo at print size and DPI.</td></tr>
+            <tr><td>Online upload copy</td><td>A small JPG sized for upload portals. India Passport: 630×810 px under 200 KB (Passport Seva). India Visa/OCI: 600×600 px, 10–300 KB. Shown only for sizes that have an upload rule.</td></tr>
+            <tr><td>Transparent PNG</td><td>The cut-out with no background, for designers or ID cards.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Automatic corrections and warnings</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Situation</th><th>What the app does</th></tr></thead>
+          <tbody>
+            <tr><td>Head tilted a little</td><td>Straightens it (Settings → Photo → <em>Auto-straighten</em>).</td></tr>
+            <tr><td>Head tilted a lot</td><td>Warns <em>“Head tilted 14° – too much to straighten automatically”</em>.</td></tr>
+            <tr><td>No face found</td><td>Warns and lets you place the crop by hand.</td></tr>
+            <tr><td>Not enough space above the head</td><td>Extends the background and warns.</td></tr>
+            <tr><td>Shoulders cut off, or photo too narrow</td><td>Pads the bottom or sides with background and warns.</td></tr>
+            <tr><td>Head too big or too small for the size</td><td>Shows the measured percentage against the allowed range.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         5. BATCH PROCESSING
+         ================================================================ -->
+    <section class="doc-section" id="batch">
+      <h2><span class="sec-num">5</span>Batch processing</h2>
+
+      <p>The batch queue processes any number of photos in the background, from a family of five to a 500-student ID drive, while you keep working. It is saved in the database, so a crash, power cut or restart resumes where it stopped.</p>
+
+      <h3>Typical school or office batch</h3>
+      <ol>
+        <li>Create a folder named after the order, for example <em>DPS School – Class 8</em>.</li>
+        <li>Press <code>Ctrl+Shift+O</code> and choose the camera card or folder. Every photo, including those in sub-folders, is imported and queued.</li>
+        <li>Watch progress in the <strong>Queue</strong> view (<code>Ctrl+Shift+Q</code>), the <strong>Queue</strong> panel table or the status bar.</li>
+        <li>Open the <strong>Problems</strong> panel when it finishes. Fix any photo flagged <em>no face</em>, <em>tilted</em> or <em>head size</em>.</li>
+        <li>Select all (<code>Ctrl+A</code>) and press <code>Ctrl+N</code> to lay everyone out on sheets. The default number of copies per person comes from Settings → Batch.</li>
+      </ol>
+
+      <h3>How the queue works</h3>
+      <ul>
+        <li>Each import or <em>Remove background</em> request becomes a <strong>job</strong> holding one <strong>item</strong> per photo. Jobs run oldest first.</li>
+        <li>The AI runs <strong>one photo at a time</strong>, because the model already uses every CPU core or the whole GPU. Building the print-ready photo for one item <strong>overlaps</strong> with the AI on the next, so nothing waits.</li>
+        <li><strong>Identical photos are not processed twice.</strong> The second copy reuses the first result instantly.</li>
+        <li>With <em>Create print-ready photo after processing</em> switched on, each finished item also gets its final cropped JPG, ready for a sheet.</li>
+      </ul>
+
+      <h3>Job states and controls</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>State</th><th>Meaning</th><th>What you can do</th></tr></thead>
+          <tbody>
+            <tr><td>Queued</td><td>Waiting its turn</td><td>Pause, cancel</td></tr>
+            <tr><td>Running</td><td>Being processed now</td><td>Pause (the current photo finishes first)</td></tr>
+            <tr><td>Paused</td><td>Held until you resume</td><td>Resume, cancel</td></tr>
+            <tr><td>Done</td><td>Every item finished</td><td>Clear finished jobs</td></tr>
+            <tr><td>Failed items</td><td>A photo failed after its retries</td><td>Retry failed, or open it in Problems</td></tr>
+            <tr><td>Cancelled</td><td>Stopped by you; unprocessed photos go back to <em>new</em></td><td>Retry</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Pause Processing Queue</strong> and <strong>Resume Processing Queue</strong> in the command palette act on every job at once. A failed photo is retried automatically up to <em>Retries for failed photos</em> times (default 1) before it is marked as failed.</p>
+
+      <h3>Speed guide</h3>
+      <p>Speed depends on the model and the hardware. As a rough guide: <strong>BiRefNet Portrait</strong> takes about 1–3 seconds per photo on a CPU and much less with a GPU, <strong>BiRefNet Lite</strong> is about 3× faster, and <strong>MODNet</strong> runs in real time on a CPU. For big batches on an older PC, switch to Lite in Settings → Processing before you start.</p>
+    </section>
+
+    <!-- ================================================================
+         6. PRINTING
+         ================================================================ -->
+    <section class="doc-section" id="printing">
+      <h2><span class="sec-num">6</span>Printing: photo sizes, sheets and dimensions</h2>
+
+      <p>All sizes are stored in millimetres and turned into pixels only at print time. The sheet is sent to the printer at 100% scale with no margins added. After a one-time calibration, a 35×45 mm photo prints at exactly 35×45 mm.</p>
+
+      <h3>Built-in photo sizes</h3>
+      <p><em>Head</em> means top of hair to chin, as a share of the photo's height. These rules are based on Passport Seva (ICAO-compliant from 2025), Indian mission visa/OCI and NSDL/UTIITSL PAN guidance. Rules change, so check the current official guidance before a large order.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Size</th><th>Photo (mm)</th><th>Head (% of height)</th><th>Head (mm)</th><th>Background</th><th>Upload copy</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>India Passport</td><td>35 × 45</td><td>80–85% (aim 82%)</td><td>36–38</td><td>White</td><td>630×810 px, under 200 KB</td></tr>
+            <tr><td>India Visa / OCI (2×2 in)</td><td>50.8 × 50.8</td><td>50–69%</td><td>25–35</td><td>White</td><td>600×600 px, 10–300 KB</td></tr>
+            <tr><td>PAN Card</td><td>25 × 35</td><td>60–80%</td><td>21–28</td><td>White</td><td>–</td></tr>
+            <tr><td>Stamp Size</td><td>20 × 25</td><td>65–80%</td><td>16–20</td><td>White</td><td>–</td></tr>
+            <tr><td>Stamp Size Large</td><td>25 × 30</td><td>65–80%</td><td>19.5–24</td><td>White</td><td>–</td></tr>
+            <tr><td>Exam Forms SSC/UPSC</td><td>35 × 45</td><td>65–80%</td><td>29–36</td><td>White, name &amp; date strip on</td><td>–</td></tr>
+            <tr><td>Schengen / UK / ICAO</td><td>35 × 45</td><td>71–80%</td><td>32–36</td><td>Light grey (#EEEEEE)</td><td>–</td></tr>
+            <tr><td>US Visa / Passport (2×2 in)</td><td>50.8 × 50.8</td><td>50–69%</td><td>25–35</td><td>White</td><td>–</td></tr>
+            <tr><td>UAE Visa</td><td>43 × 55</td><td>65–80%</td><td>36–44</td><td>White</td><td>–</td></tr>
+            <tr><td>Canada</td><td>50 × 70</td><td>44–51%</td><td>31–36</td><td>White</td><td>–</td></tr>
+            <tr><td>China Visa</td><td>33 × 48</td><td>58–69%</td><td>28–33</td><td>White</td><td>–</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout tip">
+        <span class="ci">💡</span>
+        <div>
+          <p><strong>Notes for the counter:</strong></p>
+          <ul style="margin-bottom:0">
+            <li><strong>India Passport:</strong> full head from top of hair to chin, face fills about 80–85% of the photo, both ears visible, no glasses, neutral expression.</li>
+            <li><strong>Visa / OCI:</strong> eyes 28–35 mm from the bottom edge; white or off-white background.</li>
+            <li><strong>Stamp sizes:</strong> common for admit cards, school forms and Aadhaar enrolment forms.</li>
+          </ul>
+        </div>
+      </div>
+
+      <p><strong>Custom sizes.</strong> Add your own size, such as a school ID card, in <strong>Settings → Photo → Photo sizes</strong>. Give it a name, width and height (mm), head % and top gap % and a background. It then appears in every size list.</p>
+
+      <h3>Paper sizes</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Paper</th><th>Size (mm)</th><th>Pixels at 300 DPI</th></tr></thead>
+          <tbody>
+            <tr><td>4×6 in (4R / Postcard) — default</td><td>101.6 × 152.4</td><td>1200 × 1800</td></tr>
+            <tr><td>3.5×5 in (3R)</td><td>88.9 × 127</td><td>1050 × 1500</td></tr>
+            <tr><td>5×7 in (5R)</td><td>127 × 177.8</td><td>1500 × 2100</td></tr>
+            <tr><td>6×8 in (6R)</td><td>152.4 × 203.2</td><td>1800 × 2400</td></tr>
+            <tr><td>8×10 in (8R)</td><td>203.2 × 254</td><td>2400 × 3000</td></tr>
+            <tr><td>8×12 in</td><td>203.2 × 304.8</td><td>2400 × 3600</td></tr>
+            <tr><td>A6</td><td>105 × 148</td><td>1240 × 1748</td></tr>
+            <tr><td>A5</td><td>148 × 210</td><td>1748 × 2480</td></tr>
+            <tr><td>A4</td><td>210 × 297</td><td>2480 × 3508</td></tr>
+            <tr><td>US Letter</td><td>215.9 × 279.4</td><td>2550 × 3300</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>How many photos fit on one sheet</h3>
+      <p>At the default 3 mm margin and 2 mm gap, choosing the better orientation automatically:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Size</th><th>4×6 in</th><th>5×7 in</th><th>6×8 in</th><th>A5</th><th>A4</th></tr></thead>
+          <tbody>
+            <tr><td>India Passport / Exam / ICAO (35×45)</td><td>8</td><td>9</td><td>16</td><td>15</td><td>30</td></tr>
+            <tr><td>India Visa / US (2×2 in)</td><td>2</td><td>6</td><td>6</td><td>6</td><td>15</td></tr>
+            <tr><td>PAN Card (25×35)</td><td>12</td><td>18</td><td>28</td><td>25</td><td>50</td></tr>
+            <tr><td>Stamp Size (20×25)</td><td>20</td><td>30</td><td>45</td><td>45</td><td>91</td></tr>
+            <tr><td>Stamp Size Large (25×30)</td><td>15</td><td>20</td><td>30</td><td>30</td><td>63</td></tr>
+            <tr><td>UAE Visa (43×55)</td><td>4</td><td>6</td><td>9</td><td>9</td><td>20</td></tr>
+            <tr><td>Canada (50×70)</td><td>2</td><td>4</td><td>6</td><td>6</td><td>12</td></tr>
+            <tr><td>China Visa (33×48)</td><td>4</td><td>9</td><td>12</td><td>16</td><td>32</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout tip">
+        <span class="ci">💡</span>
+        <p><strong>Tip:</strong> 2×2 in photos fit only 2 per 4×6 sheet with the default margin and gap. On a borderless printer, set margin and gap to 0 to get 6.</p>
+      </div>
+
+      <h3>Layout rules</h3>
+      <p>For a sheet of one photo size, the number of columns is worked out like this (rows are the same with heights):</p>
+      <pre><code>columns = floor( (W_paper − 2m + g) / (w_photo + g) )</code></pre>
+      <p>Here <em>m</em> is the margin and <em>g</em> the gap between photos, both in mm. Both orientations are tried and the one that fits more is used. Other rules:</p>
+      <ul>
+        <li><strong>Any number of copies works.</strong> 3, 6, 9, 17 — new pages are added as needed.</li>
+        <li><strong>Mixed sizes and people</strong> on one sheet are packed in rows (“shelves”), biggest first.</li>
+        <li><strong>Free space warning.</strong> If the last sheet has empty spaces, the app says so, for example <em>“3 empty spaces on the last sheet – add 3 more copies at no extra paper cost”</em>.</li>
+        <li><strong>Alignment.</strong> <em>Centre on paper</em> looks neat. <em>Top</em> keeps the unused part of the sheet in one piece for reuse.</li>
+        <li><strong>Paper suggestions</strong> in the sheet editor list each paper with its sheet count, photos per sheet and % unused, so you can pick the cheapest.</li>
+      </ul>
+
+      <h3>The sheet editor</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Panel section</th><th>What it controls</th></tr></thead>
+          <tbody>
+            <tr><td>Sheet name and customer</td><td>Shown in the Print view and the history.</td></tr>
+            <tr><td>Photos on this sheet</td><td>Each person's photo with its own copies. <em>Quick copies</em> sets everyone at once; <em>Sheet copies</em> prints the whole sheet several times.</td></tr>
+            <tr><td>Layout</td><td>Paper, orientation, margin, gap and cut guides.</td></tr>
+            <tr><td>Paper suggestions</td><td>The cheapest paper for this order.</td></tr>
+            <tr><td>Printer</td><td>The printer for this sheet (default from Settings).</td></tr>
+            <tr><td>Actions</td><td><strong>Print</strong> (<code>Ctrl+P</code>), <strong>Save as PDF</strong>, <strong>Save as JPEG</strong>, and, with cloud on, <strong>Copy a download link for the customer</strong>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Pixels and DPI</h3>
+      <p>Pixels are worked out as <em>mm ÷ 25.4 × DPI</em>. Choose the DPI your printer works in natively:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>DPI</th><th>Best for</th><th>India Passport (35×45 mm) in pixels</th></tr></thead>
+          <tbody>
+            <tr><td>300 (default)</td><td>Canon and HP photo printers</td><td>413 × 531</td></tr>
+            <tr><td>360</td><td>Epson printers (native resolution)</td><td>496 × 638</td></tr>
+            <tr><td>600</td><td>Sharpest on any printer, larger files</td><td>827 × 1063</td></tr>
+            <tr><td>720</td><td>Epson fine mode</td><td>992 × 1276</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Cutting guides</h3>
+      <ul>
+        <li><strong>Thin cut lines</strong> (default): hairlines between photos, for a paper trimmer.</li>
+        <li><strong>Corner crop marks</strong>: small marks at the corners only, for a clean edge with a cutter.</li>
+        <li><strong>None</strong>: for pre-cut or perforated paper.</li>
+      </ul>
+      <p>Turn on <em>Studio name on sheet</em> (Settings → Print) to print your studio name in the margin.</p>
+
+      <h3>Calibrating the printer (do this once per printer)</h3>
+      <p>Every printer shifts or shrinks the image slightly. Calibration corrects this so sizes are exact.</p>
+      <ol>
+        <li>Run <strong>Print → Print Calibration Page</strong> on the paper you use most.</li>
+        <li><strong>Scale.</strong> Measure the long ruler, which should be 100 mm. If it measures 98.6 mm, set <em>Calibration: scale</em> to 100 × 100 ÷ 98.6 = <strong>101.4%</strong>.</li>
+        <li><strong>Horizontal offset.</strong> Each corner mark should be 10 mm from the paper edge. If the left mark is 11.2 mm from the edge, set <em>Calibration: horizontal offset</em> to <strong>−1.2 mm</strong>.</li>
+        <li><strong>Vertical offset.</strong> If the top mark is 9.5 mm from the edge, set <em>Calibration: vertical offset</em> to <strong>+0.5 mm</strong>.</li>
+        <li>Print the page again. It should now measure exactly. The correction applies to every sheet you print.</li>
+      </ol>
+
+      <h3>Printing directly</h3>
+      <ul>
+        <li><strong>Print</strong> sends the sheet with no margins, at 100% scale, with the page size set to your paper. You don't need to choose <em>Actual size</em> in the dialog.</li>
+        <li><strong>Print without dialog</strong> (Settings → Print) prints in one click to the default printer. Leave it off if you want to choose paper type and quality in the printer dialog each time.</li>
+        <li><strong>In the printer dialog, check:</strong> paper type <em>Glossy / Photo paper</em>, quality <em>High</em>, paper size matching the sheet, and no <em>Fit to page</em> or <em>Borderless expansion</em>, which would change the size.</li>
+        <li><strong>Save as PDF or JPEG</strong> to print elsewhere, send to a lab or keep a copy.</li>
+      </ul>
+    </section>
+
+    <!-- ================================================================
+         7. AI MODELS
+         ================================================================ -->
+    <section class="doc-section" id="models">
+      <h2><span class="sec-num">7</span>AI models</h2>
+
+      <p>Background removal runs on your own PC with open-licence AI models in ONNX format. Photos are never uploaded for processing. Models are not included in the installer, which keeps it small. You download the one you want once, inside the app or by hand, and it works offline from then on.</p>
+
+      <h3>Models available</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Tier</th><th>File name</th><th>Size</th><th>Input</th><th>Licence</th><th>Best for</th></tr></thead>
+          <tbody>
+            <tr><td>BiRefNet Portrait (default)</td><td>Best</td><td><code>BiRefNet-portrait-epoch_150.onnx</code></td><td>930 MB</td><td>1024×1024</td><td>MIT</td><td>Passport work: single hair strands, ears, glasses. About 1–3 s per photo on a CPU.</td></tr>
+            <tr><td>BiRefNet Lite</td><td>Balanced</td><td><code>BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx</code></td><td>215 MB</td><td>1024×1024</td><td>MIT</td><td>Older laptops. Very clean edges, about 3× faster than Portrait.</td></tr>
+            <tr><td>IS-Net General</td><td>Balanced</td><td><code>isnet-general-use.onnx</code></td><td>170 MB</td><td>1024×1024</td><td>Apache-2.0</td><td>People and objects (products, documents).</td></tr>
+            <tr><td>U²-Net Human</td><td>Fast</td><td><code>u2net_human_seg.onnx</code></td><td>168 MB</td><td>320×320</td><td>Apache-2.0</td><td>The model the old web version used. Coarser edges; refinement cleans most of it up.</td></tr>
+            <tr><td>MODNet Portrait Matting</td><td>Fast</td><td><code>modnet.onnx</code></td><td>25 MB</td><td>short side 512</td><td>Apache-2.0</td><td>Very old PCs and plain studio walls. Real time on a CPU.</td></tr>
+            <tr><td>Classic (built in)</td><td>Fallback</td><td>none</td><td>0</td><td>–</td><td>–</td><td>Used when no model is installed. Uses OpenCV GrabCut seeded by the face; plain walls only.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>The app also ships a small face detector, <strong>YuNet</strong> (<code>face_yunet.onnx</code>), inside the engine. If that fails, OpenCV's Haar face detector is used. Face detection needs no download.</p>
+
+      <div class="callout tip">
+        <span class="ci">💡</span>
+        <p><strong>Which one should I use?</strong> Start with <strong>BiRefNet Portrait</strong>. If one photo takes longer than about 5 seconds, or the PC has 4 GB RAM, switch to <strong>BiRefNet Lite</strong>. Use <strong>MODNet</strong> only on very old PCs. Change it in <strong>Settings → Processing → AI model</strong>. If the chosen model is missing, any installed model is used instead.</p>
+      </div>
+
+      <h3>How background removal works</h3>
+      <ol>
+        <li><strong>Read</strong> the photo (JPG, PNG, WebP, BMP, TIFF or HEIC), applying the camera's rotation.</li>
+        <li><strong>Find the face</strong> with YuNet: face box, eyes, nose and mouth. From these come the crown, chin and head tilt.</li>
+        <li><strong>Crop the working area.</strong> With <em>Subject framing</em> set to <em>Portrait</em>, only the head-and-shoulders region is processed, scaled to what the print needs (<em>Working resolution</em>). This is why it is fast even on 24-megapixel photos.</li>
+        <li><strong>Segment</strong> the subject with the AI model, giving a coarse mask.</li>
+        <li><strong>Refine the edges.</strong> A colour guided filter (He et al.) lifts the mask to full resolution and follows hair detail. Small holes are filled and detached objects removed, as set in Settings, and <em>Edge hardness</em> is applied.</li>
+        <li><strong>Remove colour fringes.</strong> Blur-Fusion foreground estimation takes the old background colour out of hair edges, so there is no halo on a new background.</li>
+        <li><strong>Compose</strong> the final photo: crop to the size rule, straighten, fill the background, sharpen for print and add the name strip.</li>
+      </ol>
+
+      <h3>GPU or CPU</h3>
+      <ul>
+        <li><strong>Windows:</strong> any DirectX 12 graphics card (NVIDIA, AMD or Intel) through DirectML. <strong>macOS:</strong> CoreML. <strong>Linux:</strong> CPU; on an NVIDIA PC, <code>onnxruntime-gpu</code> can be installed by hand when building from source.</li>
+        <li><strong>Settings → Processing → Compute device:</strong> <em>Auto</em> (GPU if available, the default), <em>GPU</em> or <em>CPU only</em>.</li>
+        <li><strong>Out of graphics memory.</strong> Integrated graphics can run out of memory with BiRefNet Portrait (DirectML error <code>8007000E</code>). The app then re-runs the photo on the CPU with the same model and quality, and remembers this for that model. <strong>AI Models</strong> then shows <em>“Runs on CPU on this PC”</em>, and the status bar shows <strong>CPU</strong>. After a driver update or a new graphics card, click <strong>Retry GPU</strong>.</li>
+        <li><em>CPU threads</em> (0 = all physical cores) and <em>Preload model at startup</em> are in Settings → Processing.</li>
+      </ul>
+
+      <h3>Downloading a model in the app</h3>
+      <ol>
+        <li>Click <strong>AI Models</strong> in the activity bar.</li>
+        <li>Click <strong>Download</strong> next to a model. Progress shows in the list and the status bar.</li>
+        <li>If the internet drops, click Download again. It <strong>resumes</strong> from where it stopped, from a <code>.part</code> file.</li>
+        <li>When it finishes, the app checks the file and test-loads it on your GPU or CPU, then shows <em>Installed</em>.</li>
+      </ol>
+
+      <h3>Installing a model by hand (when the download fails)</h3>
+      <p>Use this when the studio PC has no internet, a firewall blocks GitHub, or the download keeps failing.</p>
+
+      <h4>Step 1 — Download the file on any PC with internet</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Where to get it</th><th>Save the file as</th></tr></thead>
+          <tbody>
+            <tr><td>BiRefNet Portrait</td><td>rembg releases on GitHub — <code>BiRefNet-portrait-epoch_150.onnx</code></td><td><code>BiRefNet-portrait-epoch_150.onnx</code></td></tr>
+            <tr><td>BiRefNet Lite</td><td>rembg releases on GitHub — <code>BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx</code></td><td><code>BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx</code></td></tr>
+            <tr><td>IS-Net General</td><td>rembg releases on GitHub — <code>isnet-general-use.onnx</code></td><td><code>isnet-general-use.onnx</code></td></tr>
+            <tr><td>U²-Net Human</td><td>rembg releases on GitHub — <code>u2net_human_seg.onnx</code></td><td><code>u2net_human_seg.onnx</code></td></tr>
+            <tr><td>MODNet</td><td>huggingface.co/Xenova/modnet — <code>onnx/model.onnx</code></td><td><code>modnet.onnx</code> — <strong>rename it</strong>: it downloads as <code>model.onnx</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Check the size when it finishes: about 930, 215, 170, 168 or 25 MB. A file of a few KB is an error page, not a model.</p>
+
+      <h4>Step 2 — Copy it to the studio PC</h4>
+      <p>Use a USB drive or the network.</p>
+
+      <h4>Step 3, option A — Import (recommended)</h4>
+      <p>Open <strong>AI Models</strong>, find the model and click <strong>From file…</strong>. Choose the <code>.onnx</code> file. The app copies it to the right place, checks it and test-loads it. The file name doesn't matter with this option.</p>
+
+      <h4>Step 3, option B — Copy into the models folder yourself</h4>
+      <ol>
+        <li>Close ePhotography Studio.</li>
+        <li>Open the models folder:
+          <ul>
+            <li><strong>Windows:</strong> press <code>Win+R</code>, paste <code>%APPDATA%\ePhotography Studio\models</code> and press Enter.</li>
+            <li><strong>macOS:</strong> in Finder press <code>Cmd+Shift+G</code> and paste <code>~/Library/Application Support/ePhotography Studio/models</code>.</li>
+            <li><strong>Linux:</strong> <code>~/.config/ePhotography Studio/models</code>.</li>
+          </ul>
+        </li>
+        <li>If the <code>models</code> folder doesn't exist, create it (all lower case).</li>
+        <li>Paste the file. The name must match the <em>Save the file as</em> column <strong>exactly</strong>, including capitals and <code>.onnx</code>.</li>
+        <li>If a file with the same name and <code>.part</code> at the end is there (a failed download), delete it.</li>
+        <li>Start the app and open <strong>AI Models</strong>. The model shows as <em>Installed</em>. Select it in <strong>Settings → Processing → AI model</strong>.</li>
+      </ol>
+
+      <p>The folder should look like this:</p>
+      <pre><code>%APPDATA%\ePhotography Studio\models\
+    BiRefNet-portrait-epoch_150.onnx
+    BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx
+    modnet.onnx
+    gpu-blocked.json      (created by the app; leave it)</code></pre>
+
+      <h4>Optional — check the file is genuine</h4>
+      <p>Compare its SHA-256 checksum with the one in <code>shared/models.json</code>, filled in for each release by <code>npm run pin-models</code>:</p>
+      <ul>
+        <li>Windows: <code>certutil -hashfile BiRefNet-portrait-epoch_150.onnx SHA256</code></li>
+        <li>macOS / Linux: <code>shasum -a 256 BiRefNet-portrait-epoch_150.onnx</code></li>
+      </ul>
+      <p>When a checksum is pinned, the in-app download and <strong>From file…</strong> check it automatically and reject a damaged file.</p>
+
+      <div class="callout warn">
+        <span class="ci">⚠️</span>
+        <p><strong>Firewalls.</strong> In-app downloads come from <code>github.com</code> (with redirects to GitHub's file servers) and, for MODNet, <code>huggingface.co</code>. If the studio network blocks these, use the manual steps above.</p>
+      </div>
+
+      <h3>Removing a model</h3>
+      <p>In <strong>AI Models</strong>, click the model's remove button. The file and any half-finished download are deleted. Photos already processed are not affected.</p>
+    </section>
+
+    <!-- ================================================================
+         8. CLOUD BACKUP
+         ================================================================ -->
+    <section class="doc-section" id="cloud">
+      <h2><span class="sec-num">8</span>Cloud backup</h2>
+
+      <p>Cloud backup is optional and off by default. When you switch it on, only the folders and photos you mark <strong>Available in cloud</strong> go online, and they go to storage you already own. ePhotography Studio never asks for your Google or Microsoft password.</p>
+
+      <h3>How it works</h3>
+      <p>There are two ways to connect, and both keep a full copy on your PC:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Synced folder (recommended)</th><th>S3-compatible storage (advanced)</th></tr></thead>
+          <tbody>
+            <tr><td>Works with</td><td>Google Drive, OneDrive, Dropbox desktop apps</td><td>Cloudflare R2, Backblaze B2, AWS S3, MinIO</td></tr>
+            <tr><td>How</td><td>The app writes into a folder that the desktop app already syncs, and that app uploads it.</td><td>The app uploads straight to your bucket over HTTPS, with signed requests.</td></tr>
+            <tr><td>Which account</td><td>Whichever account is signed in to the desktop app</td><td>The bucket your access key belongs to</td></tr>
+            <tr><td>Cost</td><td>Free within your plan's storage</td><td>Pay per GB (R2 and B2 have free tiers)</td></tr>
+            <tr><td>Customer links</td><td>Share the file from Drive/OneDrive as usual</td><td><strong>Copy download link</strong> makes a link that expires (default 72 h, at most 7 days)</td></tr>
+            <tr><td>Setup</td><td>One click with the Cloud Setup guide</td><td>Endpoint, bucket and keys in Settings → Cloud</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Setting up Google Drive, OneDrive or Dropbox</h3>
+      <p>Open <strong>Cloud</strong> in the activity bar and click a provider, or use <strong>Help → Cloud Setup Guide</strong>. A <strong>Cloud Setup</strong> tab walks you through five steps. It re-checks every few seconds, so steps tick off as you go:</p>
+      <ol>
+        <li><strong>Install the desktop app.</strong> The <em>Download</em> button opens the official page: Google Drive for desktop, OneDrive (built into Windows 10/11) or Dropbox. The step turns green when the app is found.</li>
+        <li><strong>Sign in</strong> to the desktop app with the studio's account. The guide lists each account and drive it finds.</li>
+        <li><strong>Choose where ePhotography saves.</strong> The recommended folder is pre-selected, for example <code>G:\My Drive\ephotography</code> or <code>C:\Users\you\OneDrive\ephotography</code>. Click <strong>Use this folder</strong> and the app creates it and connects. <strong>Choose a subfolder instead…</strong> lets you pick another folder; the app warns if that folder isn't synced.</li>
+        <li><strong>Choose what goes online.</strong> Right-click a folder or photo and choose <strong>Available in cloud</strong>, then click <strong>Sync now</strong>.</li>
+        <li><strong>Optional: a second PC.</strong> Install ePhotography Studio there, sign in to the same cloud account and choose the same folder. Marked folders appear on both PCs.</li>
+      </ol>
+
+      <h4>How the app finds your cloud folders</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Provider</th><th>Windows</th><th>macOS</th></tr></thead>
+          <tbody>
+            <tr><td>Google Drive</td><td>Any drive letter with a <em>My Drive</em> folder (for example <code>G:</code>), or the mirrored <em>My Drive</em> folder in your user folder; localized names too</td><td><code>~/Library/CloudStorage/GoogleDrive-&lt;email&gt;</code></td></tr>
+            <tr><td>OneDrive</td><td>Every personal and work/school account, with its email, read from the Windows registry</td><td><code>~/Library/CloudStorage/OneDrive-*</code></td></tr>
+            <tr><td>Dropbox</td><td>Personal and business folders, from Dropbox's own <code>info.json</code></td><td><code>~/Library/CloudStorage/Dropbox</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Once connected, the Cloud view shows <strong>who uploads the folder and to which account</strong>, for example <em>“Uploaded by OneDrive · studio@outlook.com”</em>. On Windows, Google Drive doesn't say which account is signed in, so check it from the Google Drive icon in the taskbar.</p>
+      <p>If the chosen folder is <strong>not inside any synced folder</strong>, a warning appears, because the files would stay on this PC only. <strong>Fix in setup guide</strong> takes you to the right step.</p>
+
+      <h3>Setting up S3-compatible storage</h3>
+      <ol>
+        <li>Create a bucket and an access key with read/write access to it at your provider.</li>
+        <li>Go to <strong>Settings → Cloud</strong>, set <em>Cloud provider</em> to <em>S3-compatible</em> and fill in <em>S3 endpoint</em> (for R2: <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>), <em>S3 region</em> (<code>auto</code> for R2), <em>Bucket</em>, <em>Access key ID</em> and <em>Secret access key</em>.</li>
+        <li>Leave <em>Path-style URLs</em> on for R2, MinIO and B2.</li>
+        <li>Click <strong>Sync now</strong>. The secret key is encrypted with the operating system's key store and is never shown again in plain text.</li>
+      </ol>
+
+      <h3>What is uploaded</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Uploaded</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Folder, photo and sheet records</td><td>Yes, for marked items</td><td>Names, customer, phone, notes, edits, size and background</td></tr>
+            <tr><td>Original photos</td><td>Yes, unless <em>Upload original photos</em> is off</td><td>Stored once by content, so duplicates never upload twice</td></tr>
+            <tr><td>Cut-outs, masks, thumbnails, print-ready photos</td><td>Yes</td><td><code>cutout.png</code>, <code>mask.png</code>, <code>thumb.jpg</code>, <code>final.jpg</code></td></tr>
+            <tr><td>Print sheets</td><td>Yes</td><td>Page JPGs and <code>sheet.pdf</code></td></tr>
+            <tr><td>Unmarked folders and photos</td><td><strong>No</strong></td><td>Stay on this PC only</td></tr>
+            <tr><td>Settings, AI models, logs</td><td><strong>No</strong></td><td>Never uploaded</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Folder layout in the cloud</h3>
+      <p>Everything sits under one folder, <code>ephotography</code> by default (<em>Remote folder name</em>):</p>
+      <pre><code>ephotography/
+  v1/
+    meta/folders/&lt;id&gt;.json     folder records
+    meta/photos/&lt;id&gt;.json      photo records (customer, edits, file list)
+    meta/sheets/&lt;id&gt;.json      sheet records
+    blobs/&lt;sha256&gt;.jpg         original photos, named by content
+    files/photos/&lt;id&gt;/         cutout.png, mask.png, thumb.jpg, final.jpg
+    files/sheets/&lt;id&gt;/         page JPGs and sheet.pdf
+    devices/&lt;device-id&gt;.json   which PCs use this cloud space</code></pre>
+      <p>Don't rename or edit files in this folder by hand. Deleting a record in the app writes a small <em>deleted</em> marker, so other PCs remove it too.</p>
+
+      <h3>When it syncs</h3>
+      <ul>
+        <li><strong>Automatically</strong> every 10 minutes and after changes, with <em>Sync automatically</em> on (the default).</li>
+        <li><strong>By hand</strong> with <strong>Sync now</strong> in the Cloud view or the command palette.</li>
+        <li>The status bar shows how many items are waiting, for example <em>“2 to sync”</em>.</li>
+      </ul>
+
+      <h3>Two PCs editing the same photo</h3>
+      <p>The newest change wins, by the time it was saved. This suits studios where one PC works on a given customer's photo at a time. Avoid editing the same photo on two PCs at once.</p>
+
+      <h3>Turning cloud off</h3>
+      <p>Set <em>Cloud provider</em> to <em>Off</em> in Settings → Cloud. Nothing is deleted on your PC or in the cloud. To free cloud space, delete the <code>ephotography</code> folder from Drive/OneDrive or empty the bucket.</p>
+    </section>
+
+    <!-- ================================================================
+         9. SETTINGS REFERENCE
+         ================================================================ -->
+    <section class="doc-section" id="settings">
+      <h2><span class="sec-num">9</span>Settings reference</h2>
+
+      <p>Open Settings with <code>Ctrl+,</code> or <strong>Manage → Settings</strong>. There are 9 categories and 61 settings. Changes save straight away, and the search box finds any setting by name.</p>
+
+      <h3>Processing — how the AI works</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>AI model</td><td>BiRefNet Portrait</td><td>Pick Lite on slow PCs. Only installed models can be chosen.</td></tr>
+            <tr><td>Compute device</td><td>Auto (GPU if available)</td><td>Leave on Auto. Use CPU only if the GPU gives errors even after Retry GPU.</td></tr>
+            <tr><td>Working resolution</td><td>Balanced (enough for 600 DPI)</td><td>Fast is enough for passport prints at 300 DPI. Maximum only for A4 portraits.</td></tr>
+            <tr><td>Subject framing</td><td>Portrait (head &amp; shoulders)</td><td>Use Full image for products or group photos.</td></tr>
+            <tr><td>CPU threads</td><td>0 (all physical cores)</td><td>Lower it to keep the PC responsive during big batches.</td></tr>
+            <tr><td>Preload model at startup</td><td>On</td><td>Keep on so the first photo is instant. Turn off on PCs with little RAM.</td></tr>
+            <tr><td>Remove background on import</td><td>On</td><td>Turn off if you sort photos before processing.</td></tr>
+            <tr><td>Edge hardness</td><td>0.45</td><td>Lower keeps wispy hair; higher gives a crisp outline on plain walls.</td></tr>
+            <tr><td>Fill small holes</td><td>On</td><td>Keeps the face and clothing solid.</td></tr>
+            <tr><td>Remove detached objects</td><td>On</td><td>Removes stray bits, like a hand or chair, not touching the person.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Photo — defaults for each new photo</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Default photo size</td><td>India Passport</td><td>Set to what you print most.</td></tr>
+            <tr><td>Default background</td><td>#FFFFFF (white)</td><td>White suits most Indian documents.</td></tr>
+            <tr><td>Auto-straighten tilted heads</td><td>On</td><td>Keep on.</td></tr>
+            <tr><td>Print sharpening</td><td>0.35</td><td>Raise slightly for matte paper; lower if edges look harsh.</td></tr>
+            <tr><td>Caption date format</td><td>DD/MM/YYYY</td><td>Match what exam forms ask for.</td></tr>
+            <tr><td>Photo sizes (table)</td><td>11 built-in</td><td>Add your school or company ID card size here.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Print — paper, printer and calibration</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Default paper</td><td>4×6 in (4R)</td><td>Match the paper in your printer tray.</td></tr>
+            <tr><td>Print resolution (DPI)</td><td>300</td><td>300 for Canon/HP, 360 for Epson.</td></tr>
+            <tr><td>Sheet margin (mm)</td><td>3</td><td>0 only for borderless printers.</td></tr>
+            <tr><td>Gap between photos (mm)</td><td>2</td><td>2 mm is comfortable for a trimmer.</td></tr>
+            <tr><td>Cutting guides</td><td>Thin cut lines</td><td>Choose what suits your cutter.</td></tr>
+            <tr><td>Sheet alignment</td><td>Centre on paper</td><td>Top keeps leftover paper in one piece.</td></tr>
+            <tr><td>Default printer</td><td>(none)</td><td><strong>Set this on every new PC.</strong></td></tr>
+            <tr><td>Print without dialog</td><td>Off</td><td>Turn on for one-click printing once paper type and quality are set in the printer driver.</td></tr>
+            <tr><td>Calibration: horizontal offset (mm)</td><td>0</td><td>Set from the calibration page.</td></tr>
+            <tr><td>Calibration: vertical offset (mm)</td><td>0</td><td>Set from the calibration page.</td></tr>
+            <tr><td>Calibration: scale (%)</td><td>100</td><td>If 100 mm prints as 98.6 mm, enter 101.4.</td></tr>
+            <tr><td>Studio name on sheet</td><td>Off</td><td>Needs a studio name in Profile.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Batch</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Create print-ready photo after processing</td><td>On</td><td>Keep on so sheets are ready straight away.</td></tr>
+            <tr><td>Default copies per person</td><td>8</td><td>8 fills one 4×6 sheet with passport photos.</td></tr>
+            <tr><td>Retries for failed photos</td><td>1</td><td>Raise to 2 for unattended overnight batches.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Library</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Library folder</td><td>Empty (app data folder)</td><td>To use another drive, copy the library folder there first, then point this setting at it. Changing it moves nothing.</td></tr>
+            <tr><td>Confirm before deleting</td><td>On</td><td>Keep on at a busy counter.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Cloud</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Cloud provider</td><td>Off (local only)</td><td>Use the Cloud Setup guide rather than setting this by hand.</td></tr>
+            <tr><td>Synced folder path</td><td>(empty)</td><td>Must be inside your Drive/OneDrive/Dropbox folder. Shown only for Synced folder.</td></tr>
+            <tr><td>S3 endpoint, region, bucket, access key ID, secret access key</td><td>(empty), region <code>auto</code></td><td>Shown only for S3. The secret is stored encrypted.</td></tr>
+            <tr><td>Path-style URLs</td><td>On</td><td>Keep on for R2, MinIO and B2.</td></tr>
+            <tr><td>Remote folder name</td><td>ephotography</td><td>Change only before the first sync.</td></tr>
+            <tr><td>Sync automatically</td><td>On</td><td>Every 10 minutes and after changes.</td></tr>
+            <tr><td>Upload original photos</td><td>On</td><td>Turn off to save space; then only cut-outs and print files go up.</td></tr>
+            <tr><td>Share-link validity (hours)</td><td>72</td><td>S3 links only.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Updates</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>App updates</td><td>Download automatically, install on restart</td><td>Use <em>Ask</em> on a PC with a slow or metered connection.</td></tr>
+            <tr><td>Show release notes after an update</td><td>On</td><td>Opens the Release Notes tab after each update.</td></tr>
+            <tr><td>Get beta versions</td><td>Off</td><td>Only for a test PC.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Appearance</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr><td>Accent colour</td><td>Violet</td><td>Violet, Cyan, Blue, Emerald, Amber, Rose</td></tr>
+            <tr><td>Font size</td><td>13</td><td>11–18</td></tr>
+            <tr><td>Density</td><td>Compact</td><td>Compact, Comfortable</td></tr>
+            <tr><td>Reduce motion</td><td>Off</td><td>On / Off</td></tr>
+            <tr><td>Show status bar</td><td>On</td><td>On / Off</td></tr>
+            <tr><td>Side bar on the right</td><td>Off</td><td>On / Off</td></tr>
+            <tr><td>Checkerboard behind transparent areas</td><td>On</td><td>On / Off</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Profile — your studio</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>Used for</th></tr></thead>
+          <tbody>
+            <tr><td>Studio name</td><td>(empty)</td><td>Account popup, Welcome tab, <em>Studio name on sheet</em>, cloud device list</td></tr>
+            <tr><td>Your name, phone, email, address</td><td>(empty)</td><td>Your records; shown in the Account popup</td></tr>
+            <tr><td>GSTIN (optional)</td><td>(empty)</td><td>Your records</td></tr>
+            <tr><td>Price per sheet (₹)</td><td>60</td><td><em>Printed today</em> earnings in the Welcome tab and Account popup</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Settings are stored in <code>settings.json</code> in the app data folder (section 11), separate from the library.</p>
+    </section>
+
+    <!-- ================================================================
+         10. UPDATES
+         ================================================================ -->
+    <section class="doc-section" id="updates">
+      <h2><span class="sec-num">10</span>Updates and release notes</h2>
+
+      <p>From version 2.1.0, the app updates itself from the project's GitHub releases, like VS Code. It never installs while you are working.</p>
+
+      <h3>What you see</h3>
+      <ol>
+        <li>About 15 seconds after the app starts, and every 6 hours after that, it checks for a newer published release.</li>
+        <li>The installer downloads in the background. The status bar shows the progress, for example <em>Update 42%</em>.</li>
+        <li>When it is ready, a notice says <em>“Version X is downloaded. Restart ePhotography Studio to finish updating”</em> with <strong>Restart now</strong> and <strong>What's new</strong>. The gear icon gets a badge, and the status bar shows <strong>Restart to update</strong>.</li>
+        <li>If you don't restart, the update installs the next time you close the app.</li>
+        <li>On the first start after an update, a <strong>Release Notes</strong> tab opens with what changed. If you skipped versions, their notes are listed underneath under <em>Also in this update</em>.</li>
+      </ol>
+      <p>You can check at any time with <strong>Help → Check for Updates…</strong>, and reread the notes with <strong>Help → Show Release Notes</strong>. Notes you have opened are saved on the PC, so they still open offline.</p>
+
+      <h3>Update modes (Settings → Updates)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mode</th><th>Behaviour</th></tr></thead>
+          <tbody>
+            <tr><td>Download automatically, install on restart (default)</td><td>As described above.</td></tr>
+            <tr><td>Ask before downloading</td><td>A notice offers <strong>Download</strong> and <strong>What's new</strong>; nothing downloads until you click.</td></tr>
+            <tr><td>Off</td><td>No automatic checks. Use Help → Check for Updates… yourself.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><em>Get beta versions</em> also installs releases marked <em>pre-release</em> on GitHub. Use it only on a test PC.</p>
+
+      <h3>Good to know</h3>
+      <ul>
+        <li>Only <strong>published</strong> releases are offered. Drafts are never seen by users.</li>
+        <li>Updates keep your library, settings and models.</li>
+        <li>On Windows, updates install without the SmartScreen prompt that the first manual install may show.</li>
+        <li>On a Mac, automatic updates need a signed and notarized build. Without one, Mac users download new versions by hand; the release notes and the <em>new version available</em> notice still work.</li>
+        <li>Running the app from source (<code>npm run dev</code>) only reports new versions and links to them; it can't install them.</li>
+      </ul>
+      <p>How to publish a release is covered in section 15.</p>
+    </section>
+
+    <!-- ================================================================
+         11. YOUR DATA
+         ================================================================ -->
+    <section class="doc-section" id="data">
+      <h2><span class="sec-num">11</span>Your data: where it lives and how to back it up</h2>
+
+      <p>Everything the app knows is kept on your PC in two places: the <strong>app data folder</strong> (settings, models, logs) and the <strong>library folder</strong> (photos, sheets and the database). Back up the library folder and you have backed up the studio's work.</p>
+
+      <h3>Where files are</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>What</th><th>Windows location</th><th>Contents</th></tr></thead>
+          <tbody>
+            <tr><td>App data folder</td><td><code>%APPDATA%\ePhotography Studio\</code></td><td><code>settings.json</code>, <code>release-notes.json</code> (cached notes)</td></tr>
+            <tr><td>AI models</td><td><code>%APPDATA%\ePhotography Studio\models\</code></td><td><code>.onnx</code> files, <code>gpu-blocked.json</code></td></tr>
+            <tr><td>Logs</td><td><code>%APPDATA%\ePhotography Studio\logs\</code></td><td><code>main.log</code>, kept to 5 MB, the older part in <code>main.log.1</code></td></tr>
+            <tr><td>Library (default)</td><td><code>%APPDATA%\ePhotography Studio\library\</code></td><td>See below. Can be moved (Settings → Library).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>On a Mac the app data folder is <code>~/Library/Application Support/ePhotography Studio/</code>; on Linux it is <code>~/.config/ePhotography Studio/</code>.</p>
+
+      <h3>Inside the library folder</h3>
+      <pre><code>library/
+  ephotography.db            the database: folders, photos, customers, sheets, queue, sync state
+  originals/ab/&lt;sha256&gt;.jpg  untouched originals, named by content (stored once)
+  photos/&lt;photo-id&gt;/         work.jpg, cutout.png, mask.png, thumb.jpg, final.jpg
+  sheets/&lt;sheet-id&gt;/         sheet.jpg (or sheet_p1.jpg, sheet_p2.jpg ...) and sheet.pdf
+  exports/                   files you saved from the app
+  tmp/                       working files, safe to empty when the app is closed</code></pre>
+      <p><strong>Open Library Folder</strong> in the command palette opens it in Explorer.</p>
+
+      <h3>Backing up</h3>
+      <ol>
+        <li>Close ePhotography Studio, so the database isn't being written.</li>
+        <li>Copy the whole <code>library</code> folder to an external drive or NAS. Copy <code>settings.json</code> too if you want your settings and calibration.</li>
+        <li>To restore, copy it back to the same place (or anywhere, then set <em>Library folder</em> to it) and start the app.</li>
+      </ol>
+      <p>Cloud backup (section 8) covers only the folders and photos you mark, so keep a full copy as well.</p>
+
+      <h3>Moving the library to another drive</h3>
+      <ol>
+        <li>Close the app and copy the <code>library</code> folder to the new place, for example <code>D:\ePhotography\library</code>.</li>
+        <li>Start the app, go to <strong>Settings → Library → Library folder</strong> and choose the new folder.</li>
+        <li>Restart the app. When everything is there, you can delete the old copy.</li>
+      </ol>
+      <p>Changing the setting does not move files by itself. That is deliberate, so nothing is lost if the new drive is unplugged.</p>
+
+      <h3>Deleting</h3>
+      <ul>
+        <li>Deleting a photo removes its record and its working files. With <em>Confirm before deleting</em> on, you are asked first.</li>
+        <li>An original that another photo still uses is kept.</li>
+        <li>If the photo was in the cloud, a <em>deleted</em> marker is synced so other PCs remove it too.</li>
+      </ul>
+
+      <h3>Uninstalling</h3>
+      <p>Uninstall from <strong>Windows Settings → Apps</strong>. The installer runs per user and <strong>keeps</strong> the app data and library folders, so reinstalling brings everything back. To erase everything, delete <code>%APPDATA%\ePhotography Studio\</code> (and your library folder if you moved it) after uninstalling.</p>
+    </section>
+
+    <!-- ================================================================
+         12. PRIVACY
+         ================================================================ -->
+    <section class="doc-section" id="privacy">
+      <h2><span class="sec-num">12</span>Privacy policy</h2>
+
+      <p>ePhotography Studio collects nothing about you or your customers. Photos are processed on your own PC, there is no account to create, and the app has no analytics, tracking or crash reporting. Data leaves the PC only in the three cases listed below, and two of them happen only when you switch them on.</p>
+      <p><em>Last updated: 29 November 2026. Applies to ePhotography Studio 2.1.0 and later.</em></p>
+
+      <h3>Who is responsible for what</h3>
+      <ul>
+        <li><strong>The developer</strong> of ePhotography Studio provides the software. The developer does not receive, see or store any photos, customer details or usage data.</li>
+        <li><strong>The studio</strong> using the app decides what customer data to collect, keeps it on its own PCs and storage, and is responsible for it. In India this makes the studio the <em>Data Fiduciary</em> under the Digital Personal Data Protection Act, 2023. This section is not legal advice.</li>
+      </ul>
+
+      <h3>Data the app handles</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Data</th><th>Where it is stored</th><th>Leaves the PC?</th></tr></thead>
+          <tbody>
+            <tr><td>Customer photos, cut-outs and print sheets</td><td>Library folder on your PC</td><td>Only if you mark them <em>Available in cloud</em></td></tr>
+            <tr><td>Customer name, phone number and notes</td><td>Database in the library folder</td><td>Only with the photo, if marked for cloud</td></tr>
+            <tr><td>Studio profile (name, phone, email, address, GSTIN)</td><td><code>settings.json</code> on your PC</td><td>No (the studio name is written to the cloud device list if cloud is on)</td></tr>
+            <tr><td>Settings and printer calibration</td><td><code>settings.json</code> on your PC</td><td>No</td></tr>
+            <tr><td>S3 secret access key</td><td>Encrypted with the operating system's key store</td><td>Only to sign requests to your own bucket</td></tr>
+            <tr><td>Logs</td><td><code>logs</code> folder on your PC</td><td>No. You may choose to share them when asking for help.</td></tr>
+            <tr><td>Device ID (a random number)</td><td>Database</td><td>Only to your own cloud space, so your PCs can recognise each other</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>When the app connects to the internet</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Connection</th><th>When</th><th>What is sent</th><th>To whom</th></tr></thead>
+          <tbody>
+            <tr><td>AI model download</td><td>Only when you click <strong>Download</strong> in AI Models</td><td>A normal web request for the file (your IP address, as with any download)</td><td>GitHub (<code>github.com</code>) or Hugging Face (<code>huggingface.co</code>)</td></tr>
+            <tr><td>Update check and download</td><td>15 s after start and every 6 hours, unless <em>App updates</em> is Off</td><td>A request for the latest release, with the app version</td><td>GitHub (<code>api.github.com</code>, <code>github.com</code>)</td></tr>
+            <tr><td>Release notes</td><td>When the Release Notes tab opens</td><td>A request for the release text</td><td>GitHub (<code>api.github.com</code>)</td></tr>
+            <tr><td>Cloud backup</td><td>Only if you switch it on, and only for marked items</td><td>The marked photos, records and sheets</td><td><strong>Your</strong> Google Drive, OneDrive or Dropbox account (through their desktop app), or <strong>your</strong> S3 bucket</td></tr>
+            <tr><td>Links you click</td><td>When you click a download page or GitHub link</td><td>Opens in your web browser</td><td>That website</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Those services have their own privacy policies. Photos are never sent to the developer, to an AI service or to any server for background removal.</p>
+
+      <h3>What the app does not do</h3>
+      <ul>
+        <li>No analytics, telemetry, usage statistics, advertising or crash reports.</li>
+        <li>No account, sign-in or licence server.</li>
+        <li>No access to your Google or Microsoft password. Synced-folder backup works through the desktop app you already use.</li>
+        <li>No selling or sharing of data, because the developer never receives any.</li>
+      </ul>
+
+      <h3>Customer photos and consent — guidance for studios</h3>
+      <ul>
+        <li><strong>Tell customers</strong> why you take and keep their photo and phone number, for example <em>“for your passport photo order and reprints”</em>, and use them only for that.</li>
+        <li><strong>Children.</strong> School and coaching ID drives involve minors. Get consent from the school and parents or guardians before photographing children, and keep those photos only as long as the order needs.</li>
+        <li><strong>Keep only what you need.</strong> The app never deletes photos by itself. Delete old orders regularly, for example after 6–12 months, unless a customer asks you to keep them for reprints.</li>
+        <li><strong>Respond to requests.</strong> If a customer asks to see, correct or delete their data, find them with the library search and edit or delete their photos. Cloud copies are removed at the next sync.</li>
+        <li><strong>Cloud.</strong> If you use cloud backup, you are choosing to store customer data with that provider. Use an account controlled by the studio, not a staff member's personal account.</li>
+      </ul>
+
+      <h3>Security</h3>
+      <ul>
+        <li>Photos and the database are stored as normal files, protected by your Windows user account. The app doesn't encrypt them itself. Use a Windows password and, for laptops, BitLocker drive encryption.</li>
+        <li>The S3 secret key is encrypted with Windows' own key store.</li>
+        <li>The app window is sandboxed and can't run code from photos or release notes. Only secure <code>https</code> links open, and they open in your browser.</li>
+        <li>Updates are downloaded over HTTPS from the project's GitHub releases and checked against a checksum before they install.</li>
+      </ul>
+
+      <h3>Changes to this policy</h3>
+      <p>Changes are announced in the release notes of the version that brings them. The <em>Last updated</em> date above changes with them.</p>
+
+      <h3>Contact</h3>
+      <p>For privacy questions about the software, contact the developer through the project's GitHub page. For questions about your own photos, contact the studio that took them.</p>
+    </section>
+
+    <!-- ================================================================
+         13. TERMS & LICENCES
+         ================================================================ -->
+    <section class="doc-section" id="terms">
+      <h2><span class="sec-num">13</span>Terms of use, licences and third-party notices</h2>
+
+      <p>ePhotography Studio's own code is proprietary (© betheaakashhh, all rights reserved; <code>"license": "UNLICENSED"</code> in <code>package.json</code>). It is built on open-source components, and every bundled component and AI model is under a licence that allows commercial use.</p>
+
+      <h3>Terms of use (summary)</h3>
+      <ol>
+        <li><strong>Use.</strong> You may install and use the app to run a photo studio business, on as many PCs as you own.</li>
+        <li><strong>No warranty.</strong> The app is provided “as is”. Always check a photo against the current official rules before a customer submits it. The developer is not responsible for a rejected application, a misprint or lost data.</li>
+        <li><strong>Your data.</strong> You own your photos and customer data, and you are responsible for collecting and keeping them lawfully (section 12).</li>
+        <li><strong>Backups.</strong> Keep your own backups (section 11). Cloud backup depends on your chosen provider's service.</li>
+        <li><strong>Don't redistribute</strong> modified copies of the app or present it as your own product without the developer's permission.</li>
+        <li><strong>AI models</strong> are downloaded from their publishers and used under their own licences, listed below.</li>
+      </ol>
+
+      <h3>AI models</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Licence</th><th>Publisher / source</th><th>Commercial use</th></tr></thead>
+          <tbody>
+            <tr><td>BiRefNet Portrait</td><td>MIT</td><td>BiRefNet (Zheng Peng et al.), file hosted by the rembg project</td><td>Yes</td></tr>
+            <tr><td>BiRefNet Lite</td><td>MIT</td><td>BiRefNet, file hosted by the rembg project</td><td>Yes</td></tr>
+            <tr><td>IS-Net General (DIS)</td><td>Apache-2.0</td><td>IS-Net / DIS, file hosted by the rembg project</td><td>Yes</td></tr>
+            <tr><td>U²-Net Human</td><td>Apache-2.0</td><td>U²-Net, file hosted by the rembg project</td><td>Yes</td></tr>
+            <tr><td>MODNet</td><td>Apache-2.0</td><td>MODNet, ONNX export by Xenova on Hugging Face</td><td>Yes</td></tr>
+            <tr><td>YuNet face detector (bundled)</td><td>MIT</td><td>OpenCV Model Zoo</td><td>Yes</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>BRIA RMBG models were deliberately <strong>left out</strong> because their licence does not allow commercial use without a paid agreement.</p>
+
+      <h3>Software components</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Component</th><th>Used for</th><th>Licence</th></tr></thead>
+          <tbody>
+            <tr><td>Electron</td><td>Desktop app shell</td><td>MIT</td></tr>
+            <tr><td>React, React DOM</td><td>User interface</td><td>MIT</td></tr>
+            <tr><td>react-icons (VS Code Codicons)</td><td>Icons</td><td>MIT (package); Codicons CC BY 4.0</td></tr>
+            <tr><td>Inter, JetBrains Mono (Fontsource)</td><td>Fonts</td><td>SIL Open Font License 1.1</td></tr>
+            <tr><td>better-sqlite3 / SQLite</td><td>Local database</td><td>MIT / public domain</td></tr>
+            <tr><td>electron-updater</td><td>Automatic updates</td><td>MIT</td></tr>
+            <tr><td>ONNX Runtime (DirectML on Windows)</td><td>Running AI models</td><td>MIT</td></tr>
+            <tr><td>OpenCV (opencv-python-headless)</td><td>Face detection, image processing</td><td>Apache-2.0</td></tr>
+            <tr><td>NumPy</td><td>Numerical processing</td><td>BSD-3-Clause</td></tr>
+            <tr><td>Pillow</td><td>Image reading and writing</td><td>MIT-CMU (HPND)</td></tr>
+            <tr><td>pillow-heif / libheif</td><td>iPhone HEIC photos</td><td>BSD-3-Clause / LGPL-3.0</td></tr>
+            <tr><td>psutil</td><td>Hardware information</td><td>BSD-3-Clause</td></tr>
+            <tr><td>PyInstaller (build tool)</td><td>Packaging the engine</td><td>GPL-2.0 with bootloader exception (allows distributing the result)</td></tr>
+            <tr><td>Vite, electron-builder (build tools)</td><td>Building the app</td><td>MIT</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Electron's and Chromium's licence files are in the install folder; each other component's licence text is inside its package in the app's resources.</p>
+    </section>
+
+    <!-- ================================================================
+         14. ARCHITECTURE
+         ================================================================ -->
+    <section class="doc-section" id="architecture">
+      <h2><span class="sec-num">14</span>Architecture and design</h2>
+
+      <p>The app is three cooperating parts on one PC. A <strong>React interface</strong> shows everything, an <strong>Electron main process</strong> owns data and devices, and a <strong>Python engine</strong> does the image work. There is no server and no open network port.</p>
+
+      <p>The window asks the main process for everything through a narrow bridge, and the main process hands image work to the Python engine. Only updates, model downloads and cloud backup use the internet. For Google Drive, OneDrive and Dropbox, the app writes into the synced folder and that provider's own desktop app does the upload.</p>
+
+      <h3>The three parts</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Part</th><th>Technology</th><th>Responsibilities</th></tr></thead>
+          <tbody>
+            <tr><td>Renderer (interface)</td><td>React 19, sandboxed browser window</td><td>Workbench, editors, live canvas preview, command palette. Talks to the main process only through one small bridge, <code>window.ephoto.invoke()</code> and <code>on()</code>.</td></tr>
+            <tr><td>Main process</td><td>Electron 37, Node.js (ES modules)</td><td>One API table (<code>ipc.js</code>) and services: database, library, batch queue, printing, models, cloud sync, updater, settings, logs. Serves library images through a private <code>ephoto://</code> protocol.</td></tr>
+            <tr><td>Engine</td><td>Python 3.10–3.13, frozen with PyInstaller</td><td>Face detection, AI segmentation, edge refinement, composing print-ready photos, rendering sheets to JPG and PDF.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <span class="ci">🔌</span>
+        <p><strong>Why stdio JSON-RPC instead of a local web server:</strong> no ports, no firewall prompts and nothing for other software to reach. The engine exits with the app and is restarted automatically if it crashes. Each request carries an id, a timeout and progress notifications.</p>
+      </div>
+
+      <p><strong>Two work pools in the engine.</strong> <em>Heavy</em> work (AI) runs one at a time because the model already uses every core or the GPU. <em>Light</em> work (composing, thumbnails, sheets) runs on its own pool, so the next photo's AI overlaps the previous photo's composing.</p>
+
+      <h3>Main-process services</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Service</th><th>File</th><th>Job</th></tr></thead>
+          <tbody>
+            <tr><td>Database</td><td><code>services/db.js</code></td><td>SQLite through better-sqlite3, with schema versions and migrations</td></tr>
+            <tr><td>Library</td><td><code>services/library.js</code></td><td>Import, deduplication, folders, photos, sheets, custom sizes, exports</td></tr>
+            <tr><td>Batch queue</td><td><code>services/batch.js</code></td><td>Persistent jobs and items, pause/resume/retry, overlap of AI and composing</td></tr>
+            <tr><td>Printing</td><td><code>services/print.js</code></td><td>100% scale printing with exact page size, calibration page and offsets</td></tr>
+            <tr><td>Models</td><td><code>services/models.js</code></td><td>Download with resume, checksum, import from file, GPU-blocked list</td></tr>
+            <tr><td>Cloud sync</td><td><code>services/sync/</code></td><td>Synced-folder and S3 providers, folder detection, last-writer-wins sync</td></tr>
+            <tr><td>Updater</td><td><code>services/updater.js</code></td><td>electron-updater wrapper, release notes from the GitHub API</td></tr>
+            <tr><td>Engine client</td><td><code>services/engine-client.js</code></td><td>Starts the engine, JSON-RPC calls, restarts, GPU fallback events</td></tr>
+            <tr><td>Settings, logs, paths</td><td><code>settings.js</code>, <code>logger.js</code>, <code>paths.js</code></td><td>Schema-checked settings with encrypted secrets, rotating log, library layout</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Shared, framework-free code lives in <code>shared/</code>: the settings schema, photo sizes (<code>specs.json</code>), papers (<code>papers.json</code>), the model list (<code>models.json</code>), crop maths (<code>crop.js</code>) and sheet layout (<code>layout.js</code>). The interface preview and the main process use exactly the same maths, so what you see is what prints.</p>
+
+      <h3>Processing pipeline (engine)</h3>
+      <ol>
+        <li><strong>Import:</strong> hash the original (SHA-256), store it once in <code>originals/</code>, create the photo record and queue it.</li>
+        <li><strong>Prepare:</strong> apply the camera's rotation and make a 640 px thumbnail.</li>
+        <li><strong>Face:</strong> YuNet finds the face and 5 landmarks (Haar fallback).</li>
+        <li><strong>Working area:</strong> the head-and-shoulders region, scaled so the head is 700, 1000 or 1500 px tall (Fast, Balanced or Maximum).</li>
+        <li><strong>Segment:</strong> BiRefNet, IS-Net, U²-Net or MODNet through ONNX Runtime, or GrabCut for Classic.</li>
+        <li><strong>Refine:</strong> guided-filter upsampling, trimap clamp, island and hole clean-up, then Blur-Fusion foreground colour.</li>
+        <li><strong>Measure:</strong> crown and chin from the mask and landmarks, plus the roll angle. Writes <code>work.jpg</code>, <code>cutout.png</code>, <code>mask.png</code> and <code>thumb.jpg</code>.</li>
+        <li><strong>Crop:</strong> <code>shared/crop.js</code> turns face and size rule into a rotated crop with warnings.</li>
+        <li><strong>Compose (on demand):</strong> crop at exact mm × DPI, background, adjustments, name strip and sharpening, giving a DPI-tagged <code>final.jpg</code>. Any edit deletes the cached file, so a stale print can't happen.</li>
+      </ol>
+      <p>The interface draws the same composite live on a canvas (<code>renderer/src/lib/composite.js</code> mirrors <code>compose.py</code>), so sliders update instantly. The engine renders the full-resolution file only for print or export.</p>
+
+      <h3>Database</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Table</th><th>Holds</th></tr></thead>
+          <tbody>
+            <tr><td><code>folders</code></td><td>Folder tree, names, cloud flag</td></tr>
+            <tr><td><code>photos</code></td><td>Original hash, status, face data, edits (size, background, crop), customer, phone, notes, cloud flag</td></tr>
+            <tr><td><code>sheets</code></td><td>Paper, layout options, items and copies, rendered files, customer</td></tr>
+            <tr><td><code>batch_jobs</code>, <code>batch_items</code></td><td>The persistent queue: job state, per-photo state, attempts, errors</td></tr>
+            <tr><td><code>sync_state</code></td><td>What has been uploaded, with file signatures</td></tr>
+            <tr><td><code>kv</code></td><td>Small values: device ID, last app version, and others</td></tr>
+            <tr><td><code>schema_version</code></td><td>Database version for migrations</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Design system</h3>
+      <ul>
+        <li><strong>Dark only</strong>, in the style of VS Code, so photo colours are judged against a neutral, low-glare surface.</li>
+        <li><strong>Tokens</strong> in <code>renderer/src/styles/tokens.css</code> define colour, spacing and radii; components use tokens, never raw colours. There are 6 accent colours.</li>
+        <li><strong>Type:</strong> Inter for the interface (13 px default, adjustable 11–18) and JetBrains Mono for numbers and code.</li>
+        <li><strong>Density:</strong> compact by default, comfortable optional.</li>
+        <li><strong>Accessibility:</strong> full keyboard control, visible focus rings, labelled icon buttons, screen-reader labels, and a reduce-motion setting that also follows the system setting.</li>
+        <li><strong>Icons:</strong> VS Code Codicons plus a few custom photo icons (crop, brush, head guide).</li>
+      </ul>
+
+      <h3>Security model</h3>
+      <ul>
+        <li>The interface runs with <code>contextIsolation</code>, <code>sandbox</code> and no Node.js access. A strict Content-Security-Policy blocks remote scripts.</li>
+        <li>One explicit API table is exposed. There is no generic file or shell access from the interface.</li>
+        <li>New windows and in-app navigation are blocked. Only <code>https</code> links open, in the system browser.</li>
+        <li>Release notes are parsed by a small safe Markdown parser: no raw HTML, only <code>http(s)</code> and <code>mailto</code> links.</li>
+        <li>The S3 secret is encrypted with Electron <code>safeStorage</code> (the OS key store) and never sent back to the interface in plain text.</li>
+        <li>Model files and update installers are checked with SHA-256 when a checksum is available.</li>
+      </ul>
+    </section>
+
+    <!-- ================================================================
+         15. FOR DEVELOPERS
+         ================================================================ -->
+    <section class="doc-section" id="developers">
+      <h2><span class="sec-num">15</span>For developers</h2>
+
+      <p>The app builds from source with Node.js 20.11+ and Python 3.10–3.13. Build on the operating system you are targeting, because the Python engine can't be cross-compiled: Windows installers are built on Windows.</p>
+
+      <h3>Project structure</h3>
+      <pre><code>ephotografy-desktop/
+  electron/            main process: main.js, ipc.js, preload.cjs, services/, test/
+  renderer/            React interface: src/workbench, src/editors, src/components,
+                       src/lib, src/styles, test/
+  engine/              Python engine: ephoto_engine/, assets/face_yunet.onnx,
+                       tests/, ephoto-engine.spec
+  shared/              settings schema, specs.json, papers.json, models.json,
+                       crop.js, layout.js, test/
+  scripts/             build-engine.mjs, pin-model-hashes.mjs
+  build/               app icons
+  docs/                ARCHITECTURE.md, RELEASING.md
+  .github/workflows/   release.yml (optional: builds the Windows installer on a version tag)</code></pre>
+
+      <h3>Common commands</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>npm install</code></td><td>Install dependencies and rebuild native modules for Electron</td></tr>
+            <tr><td><code>npm run setup:engine</code></td><td>Create the engine's Python virtual environment (<code>engine/.venv</code>)</td></tr>
+            <tr><td><code>npm run dev</code></td><td>Run the interface (Vite, port 5173) and Electron together with live reload</td></tr>
+            <tr><td><code>npm run ui:demo</code></td><td>Open the interface in a browser with demo data, with no Electron or Python needed</td></tr>
+            <tr><td><code>npm run build</code></td><td>Build the interface and freeze the engine with PyInstaller</td></tr>
+            <tr><td><code>npm run dist:win</code></td><td>Build a Windows installer into <code>release/</code> (also <code>dist:mac</code>, <code>dist:linux</code>)</td></tr>
+            <tr><td><code>npm test</code></td><td>Unit and integration tests for shared, electron and renderer code</td></tr>
+            <tr><td><code>npm run test:engine</code></td><td>End-to-end engine test</td></tr>
+            <tr><td><code>npm run pin-models</code></td><td>Download each model and write its SHA-256 into <code>shared/models.json</code></td></tr>
+            <tr><td><code>npm run release:win</code></td><td>Build and upload to a draft GitHub release (needs <code>GH_TOKEN</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Engine unit tests: <code>cd engine &amp;&amp; .venv/Scripts/python -m unittest discover tests</code> (macOS/Linux: <code>.venv/bin/python</code>).</p>
+
+      <h3>Adding a photo size or paper</h3>
+      <ul>
+        <li><strong>Photo size:</strong> add an entry to <code>shared/specs.json</code> with <code>id</code>, <code>name</code>, <code>widthMm</code>, <code>heightMm</code>, <code>headRatio</code>, <code>headRange</code>, <code>topRatio</code>, <code>background</code> and optionally <code>digital</code> (upload rule), <code>captionDefault</code>, <code>straighten</code>, <code>group</code> and <code>hint</code>. Studios can also add sizes in Settings without a code change.</li>
+        <li><strong>Paper:</strong> add <code>{id, name, w, h}</code> in millimetres to <code>shared/papers.json</code>.</li>
+        <li>Run <code>npm test</code> to check that layout and crop still pass.</li>
+      </ul>
+
+      <h3>Adding an AI model</h3>
+      <ol>
+        <li>Add an entry to <code>shared/models.json</code>: <code>id</code>, <code>name</code>, <code>kind</code> (<code>birefnet</code>, <code>isnet</code>, <code>u2net</code> or <code>modnet</code>), <code>file</code>, <code>url</code>, <code>bytes</code>, <code>tier</code>, <code>license</code>, <code>description</code>.</li>
+        <li>If it needs a new input size or normalisation, add a <code>kind</code> to the table at the top of <code>engine/ephoto_engine/segment.py</code>.</li>
+        <li>Run <code>npm run pin-models</code> to record its checksum. Only add models whose licence allows commercial use.</li>
+      </ol>
+
+      <h3>Releasing a new version</h3>
+      <ol>
+        <li>Bump the version: <code>npm version 2.2.0 --no-git-tag-version</code>.</li>
+        <li>Set a GitHub token: <code>$env:GH_TOKEN = "github_pat_..."</code> (PowerShell). It needs <em>Contents: read and write</em> on the releases repo.</li>
+        <li>Run <code>npm run release:win</code>. This creates a <strong>draft</strong> release <code>v2.2.0</code> with the installer, <code>latest.yml</code> and the <code>.blockmap</code> file.</li>
+        <li>Write the release notes on GitHub. They become the Release Notes tab users see.</li>
+        <li>Click <strong>Publish release</strong>. Installed apps pick it up within 6 hours.</li>
+      </ol>
+      <p>The releases repo is set in <code>package.json</code> under <code>build.publish</code> and must be <strong>public</strong>. To keep the source private, use a separate public repo just for releases. The full guide is <code>docs/RELEASING.md</code>; it also covers code signing and the GitHub Action.</p>
+    </section>
+
+    <!-- ================================================================
+         16. TROUBLESHOOTING & FAQ
+         ================================================================ -->
+    <section class="doc-section" id="troubleshooting">
+      <h2><span class="sec-num">16</span>Troubleshooting and FAQ</h2>
+
+      <p>Most problems show a message in the app; the details are in <strong>Panel → Output</strong> (<code>Ctrl+J</code>) and in <code>main.log</code> (<strong>Help → Open Log Folder</strong>). Copy the last lines from there when asking for help.</p>
+
+      <h3>Troubleshooting</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Problem</th><th>Likely cause</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td>“Processing engine failed to start”</td><td>Antivirus quarantined the engine, or the install is damaged</td><td>Reinstall, and add the install folder to the antivirus exceptions. Check Panel → Output.</td></tr>
+            <tr><td>Background left behind on busy walls</td><td>No AI model, so Classic is in use</td><td>Download a model in <strong>AI Models</strong> (section 7).</td></tr>
+            <tr><td>Model download fails or stops</td><td>Internet or firewall blocks GitHub / Hugging Face</td><td>Click Download again (it resumes), or install the model by hand (section 7).</td></tr>
+            <tr><td>Model copied by hand isn't listed</td><td>Wrong folder or file name, or a <code>.part</code> file left over</td><td>Check the exact name and folder in section 7, or use <strong>From file…</strong> instead.</td></tr>
+            <tr><td>“Not enough memory” (DirectML <code>8007000E</code>), model shows <em>Runs on CPU</em></td><td>The model is bigger than the graphics memory</td><td>Nothing to do: same quality on the CPU, just slower. Try BiRefNet Lite on the GPU, or <strong>Retry GPU</strong> after a driver update.</td></tr>
+            <tr><td>Slow processing</td><td>Old PC or large model</td><td>Use BiRefNet Lite or MODNet, set <em>Working resolution</em> to Fast and keep <em>Preload model</em> on.</td></tr>
+            <tr><td>GPU not used</td><td><em>Compute device</em> set to CPU, or no DirectX 12 GPU</td><td>Set it to Auto or GPU. Most graphics cards from 2016 onwards support DirectX 12. The status bar shows what is in use.</td></tr>
+            <tr><td>Print is the wrong size</td><td>Printer scaling, or not calibrated</td><td>Turn off <em>Fit to page</em> in the printer dialog, match the paper size, then calibrate (section 6).</td></tr>
+            <tr><td>Print is shifted to one side</td><td>Printer offset</td><td>Set the horizontal/vertical offset from the calibration page.</td></tr>
+            <tr><td>White line or uneven edge on prints</td><td>Margin 0 on a printer that can't print borderless</td><td>Set <em>Sheet margin</em> to 3 mm.</td></tr>
+            <tr><td>Head size warning on every photo</td><td>Wrong photo size selected, or subject too far away</td><td>Check <em>Photo size</em>; adjust head size in the editor.</td></tr>
+            <tr><td>“No face found”</td><td>Face turned away, covered or very small</td><td>Retake facing the camera, or place the crop by hand.</td></tr>
+            <tr><td>Cloud says “not synced”</td><td>The chosen folder isn't inside Google Drive/OneDrive/Dropbox</td><td>Click <strong>Fix in setup guide</strong> and pick the suggested folder.</td></tr>
+            <tr><td>Photos don't appear on the second PC</td><td>Not marked for cloud, the desktop app is paused, or a different account</td><td>Mark the folder <em>Available in cloud</em>, check the Drive/OneDrive icon, and use the same account on both PCs.</td></tr>
+            <tr><td>“Couldn't check for updates”</td><td>Offline, release still a draft, or the releases repo is private</td><td>Try again online. Developers: publish the release and check <code>build.publish</code>.</td></tr>
+            <tr><td>“Windows protected your PC” on install</td><td>The installer is not code-signed</td><td><strong>More info → Run anyway</strong>. Only on the first install.</td></tr>
+            <tr><td>Database error after updating Electron (developers)</td><td>Native module built for another version</td><td>Run <code>npx electron-builder install-app-deps</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Frequently asked questions</h3>
+
+      <h4>Does it work without internet?</h4>
+      <p>Yes. After the first model download, everything works offline: processing, editing, printing and the library. Only updates and cloud backup need a connection.</p>
+
+      <h4>Are customer photos uploaded anywhere?</h4>
+      <p>No, unless you switch on cloud backup and mark them. Even then they go only to your own Drive, OneDrive, Dropbox or bucket.</p>
+
+      <h4>How good is it compared with remove.bg?</h4>
+      <p>BiRefNet Portrait with the edge refinement is built for hair-level edges with no halo, and there are no per-photo fees. Try a few of your own photos to compare.</p>
+
+      <h4>Can I use it on two or more PCs?</h4>
+      <p>Yes. Install it on each PC and connect them to the same cloud folder (section 8). Avoid editing the same photo on two PCs at the same time.</p>
+
+      <h4>Which paper should I use?</h4>
+      <p>4×6 in glossy photo paper is the usual choice for passport photos (8 per sheet). Use A4 for large school orders (30 per sheet).</p>
+
+      <h4>Why are 2×2 in visa photos only 2 per 4×6 sheet?</h4>
+      <p>Two 50.8 mm photos plus the 3 mm margins and 2 mm gap are wider than 101.6 mm. On a borderless printer, set margin and gap to 0 to fit 6.</p>
+
+      <h4>Can I add my own photo size?</h4>
+      <p>Yes: <strong>Settings → Photo → Photo sizes</strong> (section 6).</p>
+
+      <h4>Can I print on a lab printer or send files elsewhere?</h4>
+      <p>Yes. Save the sheet as PDF or JPEG; files are tagged with the DPI, so they print at the right size.</p>
+
+      <h4>Will an update delete my photos?</h4>
+      <p>No. Updates and reinstalls keep the library, settings and models.</p>
+
+      <h4>How do I move to a new PC?</h4>
+      <p>Install the app on the new PC. Copy the <code>library</code> folder and <code>settings.json</code> across (section 11), or connect both PCs to the same cloud folder. Download or copy the AI model again.</p>
+
+      <h4>Is it safe to delete the <code>tmp</code> folder?</h4>
+      <p>Yes, when the app is closed.</p>
+    </section>
+
+    <!-- ================================================================
+         17. GLOSSARY & QUICK REFERENCE
+         ================================================================ -->
+    <section class="doc-section" id="glossary">
+      <h2><span class="sec-num">17</span>Glossary and quick reference</h2>
+
+      <h3>Glossary</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td>DPI</td><td>Dots per inch: how many printer dots fit in one inch. At 300 DPI a 35 mm wide photo is 413 pixels wide.</td></tr>
+            <tr><td>Cut-out</td><td>The person with the background removed, ready to be placed on a new background.</td></tr>
+            <tr><td>Mask (alpha matte)</td><td>A greyscale image that says how much each pixel belongs to the person: white is the person, black is background, grey is part of both (fine hair).</td></tr>
+            <tr><td>ONNX</td><td>Open Neural Network Exchange, the file format of the AI models (<code>.onnx</code>). The app runs them with ONNX Runtime.</td></tr>
+            <tr><td>DirectML</td><td>Microsoft's way of running AI models on any DirectX 12 graphics card (NVIDIA, AMD or Intel) on Windows.</td></tr>
+            <tr><td>CUDA / CoreML</td><td>The GPU routes for NVIDIA cards and for Macs.</td></tr>
+            <tr><td>BiRefNet</td><td>The main background-removal model family. It looks at the photo at high resolution, which is why hair edges come out clean.</td></tr>
+            <tr><td>MODNet</td><td>A small, fast model made for portraits.</td></tr>
+            <tr><td>Classic (GrabCut)</td><td>The built-in method that needs no AI model. Good on plain walls only.</td></tr>
+            <tr><td>YuNet</td><td>The small face detector bundled with the app. It finds the eyes, nose and mouth so the photo can be straightened and cropped.</td></tr>
+            <tr><td>Guided filter</td><td>The edge-refining step that uses the original photo to sharpen the mask along hair and shoulders.</td></tr>
+            <tr><td>Photo size (spec)</td><td>A preset such as <em>Indian Passport 35×45 mm</em>: the photo size, head size, background colour and any caption.</td></tr>
+            <tr><td>Head ratio</td><td>Head height (crown to chin) as a share of the photo height. Each photo size has its own allowed range.</td></tr>
+            <tr><td>Crown / chin</td><td>The top of the head (ignoring hair volume) and the bottom of the chin, the two points used to measure head size.</td></tr>
+            <tr><td>Sheet</td><td>One sheet of paper with several copies laid out on it, ready to print and cut.</td></tr>
+            <tr><td>Margin / gap</td><td>Margin is the empty border around the sheet; gap is the space between photos.</td></tr>
+            <tr><td>Cut guides</td><td>Thin marks printed between photos to show where to cut.</td></tr>
+            <tr><td>Calibration</td><td>Printing a test page and measuring it, so that 35 mm on screen is 35 mm on paper.</td></tr>
+            <tr><td>Library</td><td>The app's local folder of originals, edited photos, sheets and the database.</td></tr>
+            <tr><td>Synced folder</td><td>A folder that the Google Drive, OneDrive or Dropbox desktop app keeps uploaded.</td></tr>
+            <tr><td>S3-compatible</td><td>A storage service that works like Amazon S3: Cloudflare R2, Backblaze B2, AWS S3, MinIO.</td></tr>
+            <tr><td>Presigned link</td><td>A private download link that works without signing in and expires after a set time (at most 7 days).</td></tr>
+            <tr><td>Last-writer-wins</td><td>When the same item was changed on two PCs, the most recent change is kept.</td></tr>
+            <tr><td>Preview tab / pinned tab</td><td>A preview tab (title in <em>italics</em>) is replaced by the next item you open; double-click or edit it to pin it.</td></tr>
+            <tr><td>Command Palette</td><td><code>Ctrl+Shift+P</code>: type the name of any command instead of finding it in a menu.</td></tr>
+            <tr><td>Engine</td><td>The background Python program that does the image work. The app talks to it over JSON-RPC (small text messages).</td></tr>
+            <tr><td>Data Fiduciary</td><td>Under India's Digital Personal Data Protection Act 2023, the business that decides why and how personal data is used: the studio, not the app's developer.</td></tr>
+            <tr><td><code>latest.yml</code></td><td>The small file in each GitHub release that tells installed apps a new version exists.</td></tr>
+            <tr><td>Blockmap</td><td>A file that lets updates download only the parts of the installer that changed.</td></tr>
+            <tr><td>Draft / pre-release</td><td>A draft release is visible only to the developer. A pre-release goes only to users who turned on <em>Get beta versions</em>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Where things are</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>What</th><th>Windows</th><th>macOS</th><th>Linux</th></tr></thead>
+          <tbody>
+            <tr><td>App data folder</td><td><code>%APPDATA%\ePhotography Studio\</code></td><td><code>~/Library/Application Support/ePhotography Studio/</code></td><td><code>~/.config/ePhotography Studio/</code></td></tr>
+            <tr><td>AI models</td><td><code>…\models\</code></td><td><code>…/models/</code></td><td><code>…/models/</code></td></tr>
+            <tr><td>Library (photos, sheets, database)</td><td><code>…\library\</code></td><td><code>…/library/</code></td><td><code>…/library/</code></td></tr>
+            <tr><td>Settings</td><td><code>…\settings.json</code></td><td><code>…/settings.json</code></td><td><code>…/settings.json</code></td></tr>
+            <tr><td>Log</td><td><code>…\logs\main.log</code></td><td><code>…/logs/main.log</code></td><td><code>…/logs/main.log</code></td></tr>
+            <tr><td>Saved release notes</td><td><code>…\release-notes.json</code></td><td><code>…/release-notes.json</code></td><td><code>…/release-notes.json</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>On Windows, paste <code>%APPDATA%\ePhotography Studio</code> into the File Explorer address bar to open the folder.</p>
+
+      <h3>Key defaults</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td>AI model</td><td>BiRefNet Portrait</td></tr>
+            <tr><td>Compute device</td><td>Auto (GPU if available)</td></tr>
+            <tr><td>Working resolution</td><td>Balanced (enough for 600 DPI)</td></tr>
+            <tr><td>Remove background on import</td><td>On</td></tr>
+            <tr><td>Default photo size</td><td>Indian Passport (35×45 mm)</td></tr>
+            <tr><td>Default background</td><td>White <code>#FFFFFF</code></td></tr>
+            <tr><td>Default paper</td><td>4×6 in</td></tr>
+            <tr><td>Print resolution</td><td>300 DPI</td></tr>
+            <tr><td>Sheet margin / gap</td><td>3 mm / 2 mm</td></tr>
+            <tr><td>Sync automatically</td><td>On (every 10 minutes, once cloud backup is set up)</td></tr>
+            <tr><td>App updates</td><td>Download automatically, install on restart</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>About this document</h3>
+      <p>This documentation describes <strong>ePhotography Studio 2.1.0</strong>. Official photo rules change from time to time, so check the current guidance from the issuing office before relying on any size in section 6.</p>
+
+      <footer class="site-footer">
+        <span>ePhotography Studio — Complete Documentation · v2.1.0</span>
+        <span>Last updated 29 November 2026 · @betheaakashhh</span>
+      </footer>
+    </section>
+
+  </main>
+</div>
+
+<!-- Back to top -->
+<button class="to-top" id="toTop" aria-label="Back to top">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19V5M5 12l7-7 7 7"/>
+  </svg>
+</button>
+
+<script>
+/* ==========================================================================
+   ePhotography Studio — Documentation site behaviour
+   --------------------------------------------------------------------------
+   1. Theme toggle        — dark / light, remembered in localStorage
+   2. Mobile sidebar      — open / close drawer + backdrop
+   3. TOC filter          — narrow the table of contents by typing
+   4. Scroll spy          — highlight the section currently on screen
+   5. Reading progress    — thin bar under the top bar
+   6. Back to top button  — appears after scrolling
+   7. Table wrapping      — makes wide tables scroll horizontally
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  /* ----------------------------------------------------------------------
+     1. THEME TOGGLE
+     The <html data-theme> attribute drives every CSS variable.
+     Initial choice: saved preference, else the OS preference.
+     ---------------------------------------------------------------------- */
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("themeBtn");
+  var STORAGE_KEY = "ephoto-docs-theme";
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    themeBtn.setAttribute(
+      "aria-label",
+      theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+    );
+    try { localStorage.setItem(STORAGE_KEY, theme); } catch (e) { /* private mode */ }
+  }
+
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem(STORAGE_KEY); } catch (e) {}
+
+  var initialTheme =
+    savedTheme ||
+    (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark");
+
+  applyTheme(initialTheme);
+
+  themeBtn.addEventListener("click", function () {
+    applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+
+  /* ----------------------------------------------------------------------
+     2. MOBILE SIDEBAR
+     ---------------------------------------------------------------------- */
+  var menuBtn = document.getElementById("menuBtn");
+  var sidebar = document.getElementById("sidebar");
+  var backdrop = document.getElementById("backdrop");
+
+  function setSidebar(open) {
+    sidebar.classList.toggle("open", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+    backdrop.hidden = !open;
+    // Let the browser paint before animating the backdrop in.
+    requestAnimationFrame(function () {
+      backdrop.classList.toggle("show", open);
+    });
+    document.body.style.overflow = open ? "hidden" : "";
+  }
+
+  menuBtn.addEventListener("click", function () {
+    setSidebar(!sidebar.classList.contains("open"));
+  });
+
+  backdrop.addEventListener("click", function () { setSidebar(false); });
+
+  // Close the drawer after tapping a link on small screens.
+  document.getElementById("toc").addEventListener("click", function (e) {
+    if (e.target.closest(".toc-link") && window.innerWidth <= 900) setSidebar(false);
+  });
+
+  // Escape closes the drawer.
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && sidebar.classList.contains("open")) setSidebar(false);
+  });
+
+  /* ----------------------------------------------------------------------
+     3. TOC FILTER
+     Hides links whose text does not match the typed query.
+     ---------------------------------------------------------------------- */
+  var searchInput = document.getElementById("tocSearch");
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-link"));
+
+  searchInput.addEventListener("input", function () {
+    var q = searchInput.value.trim().toLowerCase();
+    tocLinks.forEach(function (link) {
+      var match = !q || link.textContent.toLowerCase().indexOf(q) !== -1;
+      link.classList.toggle("hidden", !match);
+    });
+  });
+
+  /* ----------------------------------------------------------------------
+     4. SCROLL SPY
+     Marks the TOC entry for the section currently at the top of the view.
+     Uses a plain scroll handler (throttled with requestAnimationFrame)
+     because it is more predictable than IntersectionObserver here.
+     ---------------------------------------------------------------------- */
+  var sections = tocLinks
+    .map(function (link) {
+      var id = link.getAttribute("href").slice(1);
+      return document.getElementById(id);
+    })
+    .filter(Boolean);
+
+  var activeId = null;
+
+  function updateActiveSection() {
+    var offset = 120; // top bar + breathing room
+    var current = sections[0];
+
+    for (var i = 0; i < sections.length; i++) {
+      if (sections[i].getBoundingClientRect().top - offset <= 0) {
+        current = sections[i];
+      } else {
+        break;
+      }
+    }
+
+    if (!current || current.id === activeId) return;
+    activeId = current.id;
+
+    tocLinks.forEach(function (link) {
+      link.classList.toggle("active", link.getAttribute("href") === "#" + activeId);
+    });
+  }
+
+  /* ----------------------------------------------------------------------
+     5. READING PROGRESS BAR
+     ---------------------------------------------------------------------- */
+  var progress = document.getElementById("progress");
+  var toTop = document.getElementById("toTop");
+
+  function updateProgress() {
+    var docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    var pct = docHeight > 0 ? (window.scrollY / docHeight) * 100 : 0;
+    progress.style.width = Math.min(100, Math.max(0, pct)) + "%";
+
+    toTop.classList.toggle("show", window.scrollY > 600);
+  }
+
+  /* Throttle scroll work to one frame. */
+  var ticking = false;
+  window.addEventListener(
+    "scroll",
+    function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        updateActiveSection();
+        updateProgress();
+        ticking = false;
+      });
+    },
+    { passive: true }
+  );
+
+  window.addEventListener("resize", function () {
+    updateActiveSection();
+    updateProgress();
+    if (window.innerWidth > 900 && sidebar.classList.contains("open")) setSidebar(false);
+  });
+
+  /* ----------------------------------------------------------------------
+     6. BACK TO TOP
+     ---------------------------------------------------------------------- */
+  toTop.addEventListener("click", function () {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  /* ----------------------------------------------------------------------
+     7. WRAP TABLES
+     Wide tables get their own scroll container so they never break
+     the page layout on small screens.
+     ---------------------------------------------------------------------- */
+  document.querySelectorAll(".content table").forEach(function (table) {
+    if (table.parentElement.classList.contains("table-wrap")) return;
+    var wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    table.parentNode.insertBefore(wrap, table);
+    wrap.appendChild(table);
+  });
+
+  /* ----------------------------------------------------------------------
+     Initial paint
+     ---------------------------------------------------------------------- */
+  updateActiveSection();
+  updateProgress();
+
+  // If the page loads with a hash, make sure that section is marked active.
+  if (location.hash) {
+    var target = document.querySelector(location.hash);
+    if (target) {
+      setTimeout(function () {
+        target.scrollIntoView({ behavior: "auto", block: "start" });
+        updateActiveSection();
+      }, 60);
+    }
+  }
+})();
+</script>
+</body>
+</html>
