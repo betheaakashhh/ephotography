@@ -20,7 +20,7 @@ import { LibraryPaths } from './services/paths.js';
 import { PrintService } from './services/print.js';
 import { Settings } from './services/settings.js';
 import { SyncManager } from './services/sync/index.js';
-import { consumeVersionChange, UpdateService } from './services/updater.js';
+import { consumeVersionChange, resolveUpdateRepo, UpdateService } from './services/updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -92,13 +92,15 @@ async function bootstrapServices() {
   const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
   const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
 
-  // GitHub Releases updater - repo comes from package.json "build.publish" (the same place
-  // electron-builder uploads releases to), so there is one setting to change.
+  // GitHub Releases updater. The repo is looked up in resources/app-update.yml, then package.json
+  // "build.publish", then package.json "repository" (see resolveUpdateRepo for why).
   const pkg = readJson('package.json');
-  const pub = [].concat(pkg.build?.publish || []).find((p) => p?.provider === 'github');
+  const found = resolveUpdateRepo({ pkg, resourcesPath: app.isPackaged ? process.resourcesPath : null });
+  if (found.repo) log.info(`updates: ${found.repo.owner}/${found.repo.repo} (from ${found.source})`);
+  else log.warn(`updates: no GitHub repository found - ${found.checked.join('; ')}`);
   const updater = new UpdateService({
     currentVersion: app.getVersion(),
-    repo: pub?.owner && pub?.repo ? { owner: pub.owner, repo: pub.repo } : null,
+    repo: found.repo,
     isPackaged: app.isPackaged,
     settings,
     log,
