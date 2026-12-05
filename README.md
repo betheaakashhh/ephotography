@@ -1,21 +1,5 @@
 # ePhotography Studio
 
-<!-- readme-sync-bot:toc:start -->
-## Table of Contents
-
-- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
-- [Interface](#interface)
-- [Quick start (development)](#quick-start-development)
-- [Building installers](#building-installers)
-- [Tests](#tests)
-- [Project structure](#project-structure)
-- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
-- [Cloud (optional)](#cloud-optional)
-- [Updates](#updates)
-- [Troubleshooting](#troubleshooting)
-- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
-<!-- readme-sync-bot:toc:end -->
-
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -121,21 +105,22 @@ renderer/            React 19 UI (Vite)
   src/mock/          in-browser demo backend
 shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, specs.json, papers.json, models.json, settings schema
 engine/              Python compute engine (stdio JSON-RPC)
+  bench/             quality benchmark for the cut-out pipeline (see engine/bench/README.md)
   ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, develop (image editor)
   assets/            face_yunet.onnx (bundled, 300 KB)
-scripts/             build-engine.mjs, pin-model-hashes.mjs, develop-parity/
+scripts/             build-engine.mjs, pin-model-hashes.mjs, inspect-model.py, build-installer-art.*, apply-installer-config.mjs, develop-parity/
 docs/                ARCHITECTURE.md, PRINTING_INDIA.md
 build/               app icon
 ```
 
-Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md).
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows installer is described in [docs/INSTALLER.md](docs/INSTALLER.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md).
 
 ## How background removal reaches remove.bg quality offline
 
 1. **Find the face** on a 640 px thumbnail with YuNet (about 5 ms).
-2. **Crop first, segment second.** Cut a generous head-and-shoulders region and scale it so the head is about 1000 px. The subject fills the network input, so edges are sharper, and the rest of the work runs on about 2 MP instead of 24 MP.
-3. **Segment** with the chosen ONNX model (BiRefNet Portrait is trained for human hair detail).
-4. **Refine.** A colour guided filter snaps the mask to real edges and recovers hair strands. Trimap clamping makes walls fully transparent and clothes fully opaque. Islands are removed and holes filled.
+2. **Crop first, segment second.** Cut a generous head-and-shoulders region and scale it to the working resolution of the chosen quality. The subject fills the network input, so edges are sharper, and the rest of the work runs on about 2 MP instead of 24 MP. The AI model itself always looks at a 1024 px picture; the quality setting changes how finely the edge is cleaned afterwards.
+3. **Segment** with the chosen ONNX model (BiRefNet Portrait is trained for human hair detail). In Maximum quality, or with **Extra hair pass** turned on, the head is cropped again and shown to the model a second time at larger scale, and the two results are blended smoothly. Maximum also averages the picture with its mirror image.
+4. **Refine.** A colour guided filter snaps the mask to real edges and recovers hair strands. Trimap clamping makes walls fully transparent and clothes fully opaque. Islands are removed and holes filled. Around the head the refinement is gentler (**Keep fine hair**, on by default), so thin loose hairs are not cleaned away as haze.
 5. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
 6. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
 
@@ -188,15 +173,3 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | "Couldn't check for updates" | *No installable release has been published yet* means the release is still a draft or is missing `latest.yml`. Publish it. A 404 means the releases repo is private or `build.publish` points at the wrong repo. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
-
-<!-- readme-sync-bot:checklist:start -->
-## 📋 Recommended Sections Checklist
-
-_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
-
-- [ ] License
-- [ ] Author / Contact
-- [ ] Contributing Guidelines
-- [ ] Acknowledgements
-- [ ] Deployment
-<!-- readme-sync-bot:checklist:end -->

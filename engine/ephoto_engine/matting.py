@@ -127,8 +127,12 @@ def estimate_foreground(I: np.ndarray, a: np.ndarray, r1: Optional[int] = None, 
 # mask cleanup
 # --------------------------------------------------------------------------- #
 def keep_subject(alpha: np.ndarray, seed_box: Optional[Tuple[float, float, float, float]] = None,
-                 min_rel_area: float = 0.04) -> np.ndarray:
-    """Remove detached blobs (a chair, a hand of the person behind ...)."""
+                 min_rel_area: float = 0.04, grow: Optional[int] = None) -> np.ndarray:
+    """Remove detached blobs (a chair, a hand of the person behind ...).
+
+    Everything farther than ``grow`` px from the kept body is set to 0, so ``grow`` must be wide enough for
+    loose hair: the default (1% of the short side, ~20 px) cut most flyaways; refine_alpha now passes about
+    a third of a head height."""
     binary = (alpha > 0.5).astype(np.uint8)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
     if n <= 2:
@@ -146,10 +150,11 @@ def keep_subject(alpha: np.ndarray, seed_box: Optional[Tuple[float, float, float
             if lab:
                 keep[lab] = True
     keep_mask = keep[labels].astype(np.uint8)
-    # grow the kept region a little so soft hair edges around it survive
-    grow = max(3, int(min(alpha.shape) * 0.01))
-    keep_mask = cv2.dilate(keep_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
-    return alpha * keep_mask.astype(np.float32)
+    # grow the kept region a little so soft hair edges around it survive. A distance transform is a
+    # round dilation in O(pixels); cv2.dilate with a 500 px wide kernel took ~8 s on a 5 MP picture.
+    grow = max(3, int(grow if grow is not None else min(alpha.shape) * 0.01))
+    dist = cv2.distanceTransform(1 - keep_mask, cv2.DIST_L2, 3)
+    return alpha * (dist <= grow).astype(np.float32)
 
 
 def fill_holes(alpha: np.ndarray, max_rel_area: float = 0.004) -> np.ndarray:
@@ -194,9 +199,18 @@ def refine_alpha(rgb_f: np.ndarray, coarse: np.ndarray, opts: Optional[Dict[str,
     bg_core = cv2.erode((coarse < 0.15).astype(np.uint8), k).astype(bool)
     alpha = np.where(fg_core, 1.0, np.where(bg_core, 0.0, q)).astype(np.float32)
 
+    # "hairKeep" (default on) = the hair-friendly settings below. Off = the original behaviour, kept so the
+    # benchmark can compare and as a switch for photos where the extra faint alpha shows as grey haze.
+    hair_keep = bool(opts.get("hairKeep", True))
+    head = float(opts.get("headPx") or 0)
+
     # 3. cleanup
     if opts.get("removeIslands", True):
-        alpha = keep_subject(alpha, seed_box)
+        grow = None
+        if hair_keep:
+            # loose hair reaches ~0.3 head from the hair mass; the old 1%-of-image radius (~20 px) cut it off
+            grow = int(round(0.35 * head)) if head > 0 else int(short * 0.04)
+        alpha = keep_subject(alpha, seed_box, grow=grow)
     if opts.get("fillHoles", True):
         alpha = fill_holes(alpha)
 
@@ -204,7 +218,14 @@ def refine_alpha(rgb_f: np.ndarray, coarse: np.ndarray, opts: Optional[Dict[str,
     hard = float(opts.get("hardness", 0.5))  # 0 = soft, 1 = very hard
     lo = 0.02 + 0.18 * hard
     hi = 0.98 - 0.18 * hard
-    alpha = np.clip((alpha - lo) / max(hi - lo, 1e-3), 0.0, 1.0)
+    zone = opts.get("hairZone") if hair_keep else None
+    if zone:
+        # the black point (alpha below it becomes 0) also deletes faint single strands, so inside the
+        # hair zone it is much lower; elsewhere (shoulders, walls) it keeps cleaning haze
+        lo_map = black_point_map(alpha.shape, zone, lo, float(opts.get("hairBlackPoint", 0.03)))
+        alpha = np.clip((alpha - lo_map) / np.maximum(hi - lo_map, 1e-3), 0.0, 1.0)
+    else:
+        alpha = np.clip((alpha - lo) / max(hi - lo, 1e-3), 0.0, 1.0)
 
     feather = float(opts.get("feather", 0.0))  # px at working resolution
     if feather > 0.05:
@@ -216,6 +237,20 @@ def refine_alpha(rgb_f: np.ndarray, coarse: np.ndarray, opts: Optional[Dict[str,
         kk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * px + 1, 2 * px + 1))
         alpha = cv2.dilate(alpha, kk) if shift > 0 else cv2.erode(alpha, kk)
     return alpha.astype(np.float32)
+
+
+def black_point_map(shape: Tuple[int, int], zone: Tuple[float, float, float, float], lo: float, lo_zone: float) -> np.ndarray:
+    """Per-pixel black point: ``lo`` everywhere, ``lo_zone`` (if lower) inside ``zone`` = (x0, y0, x1, y1),
+    with a soft edge so no seam shows."""
+    h, w = shape
+    s = 8  # the map is smooth: build it at 1/8 size (a 90 px blur at full size took ~2 s)
+    sh, sw = max(1, h // s), max(1, w // s)
+    x0, y0, x1, y1 = (int(round(v / s)) for v in zone)
+    m = np.zeros((sh, sw), np.float32)
+    m[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = 1.0
+    m = cv2.GaussianBlur(m, (0, 0), max(1.0, 0.06 * max(1, y1 - y0)))
+    m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR)
+    return (lo + (min(lo, lo_zone) - lo) * m).astype(np.float32)
 
 
 def classic_segment(rgb: np.ndarray, face: Optional[Dict[str, Any]]) -> np.ndarray:

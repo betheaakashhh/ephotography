@@ -1,0 +1,23 @@
+{
+  "_comment": "Merge into package.json. 1) add the script under \"scripts\"  2) replace build.nsis with the block below",
+  "scripts": {
+    "installer:art": "node scripts/build-installer-art.mjs"
+  },
+  "build": {
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ePhotography Studio",
+      "artifactName": "ePhotography-Studio-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
+      "installerSidebar": "installerSidebar.bmp",
+      "uninstallerSidebar": "uninstallerSidebar.bmp",
+      "installerHeader": "installerHeader.bmp",
+      "runAfterFinish": true,
+      "warningsAsErrors": false
+    }
+  }
+}

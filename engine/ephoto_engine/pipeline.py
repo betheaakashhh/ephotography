@@ -58,6 +58,57 @@ def _roi_for_face(face: Dict[str, Any], w: int, h: int):
     return x0, y0, x1, y1
 
 
+def hair_zone(face: Dict[str, Any]):
+    """Where hair and loose strands can be, in the same pixels as ``face``: a box around the head that also
+    reaches down to the shoulders (long hair). Used to keep faint strands during refinement."""
+    head = max(1.0, face["chinY"] - face["crownY"])
+    cx = face["cx"]
+    return (cx - 1.0 * head, face["crownY"] - 0.6 * head, cx + 1.0 * head, face["chinY"] + 0.6 * head)
+
+
+def zoom_box(face: Dict[str, Any], shape):
+    """The tight head crop for the second network pass: 1.9 x 1.7 head heights. The network squeezes its input
+    to 1024 px, so in this crop the head is ~2x larger than in the full head-and-shoulders crop and thin
+    hair is ~2x less likely to be averaged away. Returns (x0, y0, x1, y1) inside ``shape`` (h, w)."""
+    h, w = shape[:2]
+    head = max(1.0, face["chinY"] - face["crownY"])
+    cx = face["cx"]
+    x0, x1 = cx - 0.95 * head, cx + 0.95 * head
+    y0, y1 = face["crownY"] - 0.35 * head, face["chinY"] + 0.35 * head
+    return int(max(0, round(x0))), int(max(0, round(y0))), int(min(w, round(x1))), int(min(h, round(y1)))
+
+
+def merge_zoom(coarse: np.ndarray, zoom: np.ndarray, box, feather: int) -> np.ndarray:
+    """Blend the head-crop prediction into the full prediction. Inside the crop the zoomed result wins; it
+    fades out over ``feather`` px towards crop edges that are not also the picture edge, because the crop
+    has lost the surrounding context (the shoulders are cut) and is least reliable there."""
+    x0, y0, x1, y1 = box
+    h, w = coarse.shape
+    cw, ch = x1 - x0, y1 - y0
+    if cw < 8 or ch < 8 or zoom.shape != (ch, cw):
+        return coarse
+    f = max(1, min(int(feather), cw // 3, ch // 3))
+    ramp = lambda n, lo_on, hi_on: np.minimum(  # noqa: E731
+        np.clip(np.arange(n, dtype=np.float32) / f, 0, 1) if lo_on else np.ones(n, np.float32),
+        np.clip((n - 1 - np.arange(n, dtype=np.float32)) / f, 0, 1) if hi_on else np.ones(n, np.float32))
+    wy = ramp(ch, y0 > 0, y1 < h)
+    wx = ramp(cw, x0 > 0, x1 < w)
+    wgt = (wy[:, None] * wx[None, :]).astype(np.float32)
+    wgt = wgt * wgt * (3 - 2 * wgt)  # smoothstep
+    out = coarse.copy()
+    out[y0:y1, x0:x1] = coarse[y0:y1, x0:x1] * (1 - wgt) + zoom * wgt
+    return out
+
+
+def effective_head(face_head_px: float, roi_w: int, roi_h: int, quality: str) -> float:
+    """The head height (px) a quality preset really delivers: the asked-for head size is capped so that the
+    working image stays within the preset's maximum long side (memory and speed)."""
+    head_target, max_side = QUALITY.get(quality, QUALITY["balanced"])
+    scale = min(1.0, head_target / max(face_head_px, 1.0))
+    scale = min(scale, max_side / max(roi_w, roi_h))
+    return face_head_px * min(scale, 1.0)
+
+
 def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     t0 = time.perf_counter()
     timings: Dict[str, float] = {}
@@ -106,13 +157,34 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     t = time.perf_counter()
     used_model = "classic"
     providers = []
+    zoomed = False
+    # extra passes cost one more network run each: the hair pass is always on in "max", opt-in elsewhere;
+    # averaging with a mirrored copy is "max" only
+    zoom_pass = bool(p.get("hairPass", quality == "max"))
+    flip_avg = bool(p.get("flipAverage", quality == "max"))
     if model.get("path") and os.path.exists(model["path"]):
         try:
             seg = get_segmenter(model["path"], model.get("kind", "birefnet"), p.get("device", "auto"), p.get("threads"))
             ctx.progress("segment", 20, model=model.get("id"))
-            coarse = seg.predict(work)
+            coarse = seg.predict(work, flip=flip_avg)
             used_model = model.get("id") or os.path.basename(model["path"])
             providers = seg.providers
+            if zoom_pass and wface is not None:
+                # second look at the head, ~2x larger inside the network: recovers fine hair.
+                # A failure here keeps the first result instead of dropping to classic mode.
+                tz = time.perf_counter()
+                try:
+                    zb = zoom_box(wface, work.shape)
+                    crop = work[zb[1]:zb[3], zb[0]:zb[2]]
+                    if crop.shape[0] >= 64 and crop.shape[1] >= 64:
+                        ctx.progress("segment", 45, model=model.get("id"))
+                        zoom = seg.predict(crop, flip=flip_avg)
+                        head_w = wface["chinY"] - wface["crownY"]
+                        coarse = merge_zoom(coarse, zoom, zb, int(0.25 * head_w))
+                        zoomed = True
+                except Exception as exc:  # noqa: BLE001
+                    ctx.log(f"Hair pass skipped ({exc})", "warn")
+                timings["zoom"] = time.perf_counter() - tz
         except Exception as exc:  # noqa: BLE001
             ctx.log(f"AI model failed ({exc}); using classic segmentation", "warn")
             coarse = matting.classic_segment(work, wface)
@@ -127,7 +199,11 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     t = time.perf_counter()
     rgb_f = work.astype(np.float32) / 255.0
     seed = wface["box"] if wface else None
-    alpha = matting.refine_alpha(rgb_f, coarse, p.get("refine"), seed_box=seed)
+    refine_opts = dict(p.get("refine") or {})
+    if wface is not None:  # hair-friendly refinement needs to know where the head is (see matting.refine_alpha)
+        refine_opts.setdefault("headPx", float(wface["chinY"] - wface["crownY"]))
+        refine_opts.setdefault("hairZone", hair_zone(wface))
+    alpha = matting.refine_alpha(rgb_f, coarse, refine_opts, seed_box=seed)
     timings["refine"] = time.perf_counter() - t
     ctx.progress("refine", 82)
     ctx.check()
@@ -170,6 +246,8 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         "faces": len(faces),
         "warnings": warnings,
         "model": used_model,
+        "hairPass": zoomed,
+        "workHead": round(wface["chinY"] - wface["crownY"]) if wface is not None else None,
         "providers": providers,
         "timings": {k: round(v * 1000) for k, v in timings.items()},
     }

@@ -416,8 +416,11 @@ export class Library {
       quality: this.settings.get('ai.quality'),
       framing: this.settings.get('ai.framing'),
       threads: this.settings.get('ai.threads') || undefined,
+      // only sent when on: the engine turns the hair pass on by itself in "max" quality
+      hairPass: this.settings.get('ai.hairPass') ? true : undefined,
       refine: {
         hardness: this.settings.get('refine.hardness'),
+        hairKeep: this.settings.get('refine.keepHair'),
         fillHoles: this.settings.get('refine.fillHoles'),
         removeIslands: this.settings.get('refine.removeIslands'),
       },
@@ -458,6 +461,7 @@ export class Library {
             quality: opts.quality,
             framing: opts.framing,
             threads: opts.threads,
+            hairPass: opts.hairPass,
             refine: opts.refine,
           },
           { onProgress, signal },
