@@ -1,5 +1,21 @@
 # ePhotography Studio
 
+<!-- readme-sync-bot:toc:start -->
+## Table of Contents
+
+- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
+- [Interface](#interface)
+- [Quick start (development)](#quick-start-development)
+- [Building installers](#building-installers)
+- [Tests](#tests)
+- [Project structure](#project-structure)
+- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
+- [Cloud (optional)](#cloud-optional)
+- [Updates](#updates)
+- [Troubleshooting](#troubleshooting)
+- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
+<!-- readme-sync-bot:toc:end -->
+
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -173,3 +189,15 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | "Couldn't check for updates" | *No installable release has been published yet* means the release is still a draft or is missing `latest.yml`. Publish it. A 404 means the releases repo is private or `build.publish` points at the wrong repo. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
+
+<!-- readme-sync-bot:checklist:start -->
+## 📋 Recommended Sections Checklist
+
+_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
+
+- [ ] License
+- [ ] Author / Contact
+- [ ] Contributing Guidelines
+- [ ] Acknowledgements
+- [ ] Deployment
+<!-- readme-sync-bot:checklist:end -->
