@@ -1,0 +1,11 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+# NSIS reads a file as ANSI unless it starts with the UTF-8 marker (BOM). The installer script
+# contains the symbols ✓ ● ○ ·, so this file must keep its BOM. electron/test/installer.test.mjs checks it.
+[*.nsh]
+charset = utf-8-bom

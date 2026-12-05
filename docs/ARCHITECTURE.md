@@ -42,9 +42,10 @@ import ─▶ hash original (sha256, dedupe) ─▶ originals/ab/<hash>.jpg
         └▶ photo row (status=queued) ─▶ batch queue
 engine photo.process:
    EXIF-rotate ─▶ 640 px thumb ─▶ YuNet face + 5 landmarks
-   ─▶ head-and-shoulders ROI scaled to target head height (700/1000/1500 px)
+   ─▶ head-and-shoulders ROI scaled to the quality preset (fast / balanced / max)
    ─▶ ONNX segmentation (BiRefNet / ISNet / U²-Net / MODNet) or GrabCut "classic"
-   ─▶ guided-filter upsample ─▶ trimap clamp, islands, holes ─▶ Blur-Fusion foreground
+        (max, or ai.hairPass: second pass on a head crop, blended in; max also averages a mirrored run)
+   ─▶ guided-filter upsample ─▶ trimap clamp, islands, holes (hair zone kept gentler) ─▶ Blur-Fusion foreground
    ─▶ crown/chin from mask + landmarks, roll angle
    writes photos/<id>/work.jpg, cutout.png (RGBA), mask.png, thumb.jpg
 main: computeCrop(face, spec) (shared/crop.js) ─▶ rotated crop {cx,cy,w,h,angle} + warnings
@@ -160,4 +161,17 @@ Rough expectations for a mid-range laptop on CPU. Only the classic path was time
 | Compose print-ready photo | 30–80 ms |
 | Render 4×6 sheet @300 DPI | ~100 ms |
 
-The model is loaded once and kept warm (`ai.preload`). Working resolution is chosen from the print need (Fast for 300 DPI, Balanced for 600 DPI, Max for large prints), never from the camera's megapixels.
+The model is loaded once and kept warm (`ai.preload`). Working resolution is chosen from the print need (Fast for passport and 4x6 prints, Balanced up to 600 DPI, Max for large prints), never from the camera's megapixels.
+
+The network always receives a 1024 px square (MODNet: short side 512), whatever the preset. The preset sets the size of the region the refinement works on. So the head is about 306 px tall *inside the network* in every preset. That is why Maximum quality adds a second pass on the head crop: only that pass shows the model the hair at a larger scale. The result of `photo.process` reports `workHead` (head height in the working picture, px) and `hairPass` (whether the second pass ran).
+
+### Hair handling (matting.py, pipeline.py)
+
+- `matting.black_point_map` lowers the alpha black point from about 0.10 to 0.03 inside a hair zone (`pipeline.hair_zone`, around the head and crown), with a soft edge. Faint hair strands survive; the rest of the picture keeps the clean wall.
+- `matting.keep_subject` removes detached blobs, but only farther than 0.35 head heights from the kept body (before: about 1% of the short side), so loose strands are not deleted. It uses a distance transform, not a large dilation, so it stays fast.
+- `pipeline.zoom_box` / `pipeline.merge_zoom`: the head-crop pass is merged with a smooth-step feather, so there is no visible seam. If this pass fails, the photo is still processed and the log says `Hair pass skipped`.
+- Settings: `ai.hairPass` (extra pass, off by default, always on in Maximum) and `refine.keepHair` (on by default). Turn `refine.keepHair` off to get the previous behaviour.
+
+### Measuring changes
+
+`engine/bench` scores the cut-out pipeline on synthetic portraits whose true alpha is known (see `engine/bench/README.md`). It is a regression check for the post-processing and merge code. It does not replace looking at real photos, because the stand-in network is a simulation. `scripts/inspect-model.py` shows what a model is made of and how it runs on a given PC (operators, CPU versus GPU time, memory).

@@ -48,12 +48,20 @@ class Segmenter:
         self.providers = self.session.get_providers()
 
     # --------------------------------------------------------------- public
-    def predict(self, rgb: np.ndarray) -> np.ndarray:
-        """rgb: HxWx3 uint8 -> alpha HxW float32 in [0,1] at the same size."""
+    def predict(self, rgb: np.ndarray, flip: bool = False) -> np.ndarray:
+        """rgb: HxWx3 uint8 -> alpha HxW float32 in [0,1] at the same size.
+
+        flip=True also runs the mirrored picture and averages the two: random errors of the network
+        cancel a little (test-time augmentation), at the price of a second run."""
         h, w = rgb.shape[:2]
         tensor, (tw, th) = self._preprocess(rgb)
         out = self._run(tensor)
         pred = self._postprocess(out)
+        if flip:
+            tensor_f, _ = self._preprocess(np.ascontiguousarray(rgb[:, ::-1]))
+            pred_f = self._postprocess(self._run(tensor_f))[:, ::-1]
+            if pred_f.shape == pred.shape:
+                pred = 0.5 * (pred + pred_f)
         if pred.shape != (h, w):
             interp = cv2.INTER_CUBIC if pred.shape[0] < h else cv2.INTER_AREA
             pred = cv2.resize(pred, (w, h), interpolation=interp)

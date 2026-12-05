@@ -17,10 +17,10 @@ So the release text you write on GitHub is exactly what your users read.
 1. **Pick the repository that holds the releases.** Open `package.json` → `build.publish` and set `owner` / `repo`:
 
    ```json
-   "publish": [{ "provider": "github", "owner": "betheaakashhh", "repo": "ephotography-studio", "releaseType": "draft" }]
+   "publish": [{ "provider": "github", "owner": "betheaakashhh", "repo": "ephotography", "releaseType": "draft" }]
    ```
 
-   The releases must be **public**. The app downloads installers and reads release notes without a password. If you want to keep the source code private, create a separate public repo just for releases (e.g. `ephotography-studio-releases`) and point `repo` at it. The source code does not need to be in it.
+   The releases must be **public**. The app downloads installers and reads release notes without a password. If you want to keep the source code private, create a separate public repo just for releases (e.g. `ephotography-releases`) and point `repo` at it. The source code does not need to be in it.
 
 2. **Create a token** so electron-builder can upload the installers:
    GitHub → Settings → Developer settings → Personal access tokens.
@@ -102,6 +102,13 @@ The workflow checks that the tag matches `package.json`, then runs `npm run rele
 - **Releases in the same repo as the workflow:** nothing to set up.
 - **Releases in a separate repo:** add your token as a repository secret named `RELEASE_TOKEN`.
 
+## The installer
+
+The installer's look and pages are described in [INSTALLER.md](INSTALLER.md). Two things matter when you release:
+
+- **Build it once on Windows before you tag.** `npm run dist:win` compiles the installer script. The GitHub build does the same, so a mistake in `build/installer.nsh` would only show up there, after the tag.
+- **Check the BOM.** `npm test` fails if `build/installer.nsh` lost its UTF-8 marker.
+
 ## Platform notes
 
 - **Windows** auto-update works without code signing. Without a certificate, SmartScreen shows "Windows protected your PC" on the *first* install. Users click *More info → Run anyway*. Later updates install silently. A code-signing certificate removes the warning; set `CSC_LINK` / `CSC_KEY_PASSWORD` when building.
@@ -113,7 +120,7 @@ The workflow checks that the tag matches `package.json`, then runs `npm run rele
 
 - `electron/services/updater.js` wraps `electron-updater`:
   - states: idle → checking → available → downloading → ready, plus none, error and disabled;
-  - it reads the repo from `build.publish`.
+  - it finds the repo in `resources/app-update.yml` (written from `build.publish` at build time), then in `build.publish`, then in the `repository` field of `package.json`. The Output log shows which one was used (`updates: owner/repo (from ...)`).
 - Running from source (`npm run dev`), it can't install. It still checks the GitHub API and reports a newer release with a link.
 - The first start after a version change is detected in `consumeVersionChange` (kv `app.lastVersion`). The renderer pulls it with `app.startupActions` and opens the `releaseNotes` tab.
 - Release notes are fetched from `GET /repos/{owner}/{repo}/releases` (drafts never shown) and cached in `userData/release-notes.json`. They are rendered by the small safe Markdown parser in `renderer/src/lib/markdown.js`, which allows no raw HTML and only `http(s)`/`mailto` links.

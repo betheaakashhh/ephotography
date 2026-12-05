@@ -1,11 +1,11 @@
 {
   "name": "ephotography-studio",
   "productName": "ePhotography Studio",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
   "repository": { "type": "git", "url": "https://github.com/betheaakashhh/ephotography.git" },
   "author": "betheaakashhh",
-  "license": "UNLICENSED",
+  "license": "LICENSED",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
@@ -21,6 +21,7 @@
     "build": "npm run build:ui && npm run build:engine",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win",
+    "installer:art": "node scripts/build-installer-art.mjs",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:linux": "npm run build && electron-builder --linux",
     "test": "node --test shared/test/*.test.mjs electron/test/*.test.mjs renderer/test/*.test.mjs",
@@ -106,12 +107,18 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "ePhotography Studio",
-      "artifactName": "ePhotography-Studio-Setup-${version}.${ext}"
-    },
+      "artifactName": "ePhotography-Studio-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
+      "installerSidebar": "installerSidebar.bmp",
+      "uninstallerSidebar": "uninstallerSidebar.bmp",
+      "installerHeader": "installerHeader.bmp",
+      "runAfterFinish": true,
+      "warningsAsErrors": false
+},
     "mac": {
       "target": [
         "dmg",
