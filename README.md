@@ -1,21 +1,5 @@
 # ePhotography Studio
 
-<!-- readme-sync-bot:toc:start -->
-## Table of Contents
-
-- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
-- [Interface](#interface)
-- [Quick start (development)](#quick-start-development)
-- [Building installers](#building-installers)
-- [Tests](#tests)
-- [Project structure](#project-structure)
-- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
-- [Cloud (optional)](#cloud-optional)
-- [Updates](#updates)
-- [Troubleshooting](#troubleshooting)
-- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
-<!-- readme-sync-bot:toc:end -->
-
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -52,6 +36,12 @@ The interface is a dark workbench in the style of VS Code:
 
 ---
 
+## System requirements
+
+- **Windows 10 or 11 (64-bit).** The app is built on Electron 37, which does not run on Windows 7, 8 or 8.1.
+- A graphics card is optional. Without one, the app runs the AI model on the CPU.
+- AI models are downloaded inside the app (25–930 MB each). See [Licence](#licence) for what each model's terms are.
+
 ## Quick start (development)
 
 Requirements: **Node.js 20.11+** and **Python 3.10–3.13**.
@@ -75,8 +65,8 @@ npm run ui:demo
 Build on the OS you are targeting. Python cannot be cross-compiled, so build the Windows installer on Windows.
 
 ```bash
-npm run dist:win     # release/ePhotography-Studio-Setup-2.0.0.exe   (NSIS, choose install folder)
-npm run dist:mac     # release/ePhotography-Studio-2.0.0-<arch>.dmg
+npm run dist:win     # release/ePhotography-Studio-Setup-<version>.exe   (NSIS installer)
+npm run dist:mac     # release/ePhotography-Studio-<version>-<arch>.dmg
 npm run dist:linux   # release/*.AppImage and *.deb
 ```
 
@@ -94,12 +84,16 @@ Before publishing a release, pin the model checksums so downloads are verified:
 
 ```bash
 npm run pin-models   # downloads each model once and writes sha256 into shared/models.json
+npm run check-models:strict   # fails if any model has no pinned sha256
 ```
+
+This check is a release gate: `npm run release:win` runs it first, and so does the GitHub release workflow for every `v*` tag.
 
 ## Tests
 
 ```bash
-npm test             # crop maths, sheet layout, database, library, batch queue, cloud sync
+npm run test:all     # everything below except test:engine and develop-parity, in one go (this is what GitHub runs)
+npm test             # crop maths, sheet layout, database, library, batch queue, cloud sync, installer files, model registry, licence
 npm run test:engine  # end-to-end: real photo -> engine -> cut-out -> sheet (needs the venv)
 cd engine && .venv/Scripts/python -m unittest discover tests   # engine unit tests (macOS/Linux: .venv/bin/python)
 node scripts/develop-parity/check.mjs   # image editor: live preview (WebGL) and saved photo (numpy) give the same pixels; needs Playwright
@@ -124,7 +118,7 @@ engine/              Python compute engine (stdio JSON-RPC)
   bench/             quality benchmark for the cut-out pipeline (see engine/bench/README.md)
   ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, develop (image editor)
   assets/            face_yunet.onnx (bundled, 300 KB)
-scripts/             build-engine.mjs, pin-model-hashes.mjs, inspect-model.py, build-installer-art.*, apply-installer-config.mjs, develop-parity/
+scripts/             build-engine.mjs, pin-model-hashes.mjs, check-models.mjs, test-all.mjs, sync-version.mjs, inspect-model.py, build-installer-art.*, apply-*-config.mjs, develop-parity/
 docs/                ARCHITECTURE.md, PRINTING_INDIA.md
 build/               app icon
 ```
@@ -140,7 +134,7 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows install
 5. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
 6. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
 
-Every model is MIT or Apache-2.0 licensed. BRIA RMBG is deliberately not included because its licence is non-commercial.
+Every model in the list is MIT or Apache-2.0 licensed (see [Licence](#licence)). BRIA RMBG is deliberately not included because its licence is non-commercial.
 
 ## Cloud (optional)
 
@@ -190,14 +184,18 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | "Couldn't check for updates" | *No installable release has been published yet* means the release is still a draft or is missing `latest.yml`. Publish it. A 404 means the releases repo is private or `build.publish` points at the wrong repo. |
 | `better-sqlite3` error after updating Electron | `npx electron-builder install-app-deps`. The app falls back to Node's built-in SQLite meanwhile. |
 
-<!-- readme-sync-bot:checklist:start -->
-## 📋 Recommended Sections Checklist
+## Licence
 
-_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
+ePhotography Studio is released under the **MIT licence**. The text is in [LICENSE](LICENSE), and the installer shows it before installing.
 
-- [ ] License
-- [ ] Author / Contact
-- [ ] Contributing Guidelines
-- [ ] Acknowledgements
-- [ ] Deployment
-<!-- readme-sync-bot:checklist:end -->
+AI models are not part of this repository. The app downloads each one on request, and each keeps the licence its authors published:
+
+| Model | Licence | Notes |
+|---|---|---|
+| BiRefNet Portrait | MIT | Best hair detail, about 930 MB |
+| BiRefNet Lite | MIT | Smaller, about 215 MB |
+| IS-Net General | Apache-2.0 | |
+| U²-Net Human | Apache-2.0 | |
+| MODNet Portrait Matting | Apache-2.0 | About 25 MB, the model for basic PCs |
+
+The weights are used under the licence on each model's page. Some of the training datasets behind matting models carry research-only terms of their own. That is a grey area for the models themselves and does not change the licence of this project's code, but read a model's terms before you add it, and take advice before you distribute the app commercially. BRIA RMBG is not included because its weights are non-commercial.

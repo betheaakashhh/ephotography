@@ -1,5 +1,6 @@
 # Builds the Windows installer and uploads it to a DRAFT GitHub release when you push a tag
-# like v2.1.0. Write the notes on GitHub and press "Publish release" - see docs/RELEASING.md.
+# like v2.1.0, after the model-hash check and all tests pass. Write the notes on GitHub and press
+# "Publish release" - see docs/RELEASING.md.
 name: Release
 
 on:
@@ -34,6 +35,23 @@ jobs:
           fi
 
       - run: npm install
+
+      # Release gate 1: every model must have a pinned sha256, so downloads in the app are verified.
+      # If this fails, run `npm run pin-models` on your PC and commit shared/models.json.
+      - name: Model hashes are pinned
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/check-models.mjs --strict
+
+      # Release gate 2: the whole test suite must pass before anything is built or published.
+      - name: Create the engine environment
+        run: npm run setup:engine
+        env:
+          EPHOTO_PYTHON: python
+
+      - name: Run all tests
+        run: npm run test:all
+        env:
+          EPHOTO_PYTHON: python
 
       - name: Build and upload to the draft release
         run: npm run release:win

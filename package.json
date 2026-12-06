@@ -1,11 +1,14 @@
 {
   "name": "ephotography-studio",
   "productName": "ePhotography Studio",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
-  "repository": { "type": "git", "url": "https://github.com/betheaakashhh/ephotography.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/betheaakashhh/ephotography.git"
+  },
   "author": "betheaakashhh",
-  "license": "LICENSED",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
@@ -31,7 +34,15 @@
     "release": "npm run build && electron-builder --publish always",
     "release:win": "npm run build && electron-builder --win --publish always",
     "release:mac": "npm run build && electron-builder --mac --publish always",
-    "release:linux": "npm run build && electron-builder --linux --publish always"
+    "release:linux": "npm run build && electron-builder --linux --publish always",
+    "test:all": "node scripts/test-all.mjs",
+    "check-models": "node scripts/check-models.mjs",
+    "check-models:strict": "node scripts/check-models.mjs --strict",
+    "prerelease": "node scripts/check-models.mjs --strict",
+    "prerelease:win": "node scripts/check-models.mjs --strict",
+    "prerelease:mac": "node scripts/check-models.mjs --strict",
+    "prerelease:linux": "node scripts/check-models.mjs --strict",
+    "version": "node scripts/sync-version.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
@@ -118,7 +129,7 @@
       "installerHeader": "installerHeader.bmp",
       "runAfterFinish": true,
       "warningsAsErrors": false
-},
+    },
     "mac": {
       "target": [
         "dmg",

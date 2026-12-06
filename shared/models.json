@@ -10,8 +10,8 @@
       "kind": "birefnet",
       "file": "BiRefNet-portrait-epoch_150.onnx",
       "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-portrait-epoch_150.onnx",
-      "sizeMB": 930,
-      "sha256": null,
+      "sizeMB": 928,
+      "sha256": "1ba1c8ff5a7bbfadc8d8d13fb11d7be793f91f23d9d466549e37a854f6668f99",
       "license": "MIT",
       "description": "Highest edge precision for people: individual hair strands, ears, glasses. Recommended for passport work. ~1–3 s per photo on CPU, much faster with a GPU."
     },
@@ -22,8 +22,8 @@
       "kind": "birefnet",
       "file": "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
       "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
-      "sizeMB": 215,
-      "sha256": null,
+      "sizeMB": 214,
+      "sha256": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
       "license": "MIT",
       "description": "Smaller BiRefNet. Very clean edges, about 3x faster than Portrait. Good default on older laptops."
     },
@@ -35,7 +35,7 @@
       "file": "isnet-general-use.onnx",
       "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
       "sizeMB": 170,
-      "sha256": null,
+      "sha256": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
       "license": "Apache-2.0",
       "description": "General-purpose segmentation (people and objects)."
     },
@@ -47,7 +47,7 @@
       "file": "u2net_human_seg.onnx",
       "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
       "sizeMB": 168,
-      "sha256": null,
+      "sha256": "01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c",
       "license": "Apache-2.0",
       "description": "The model the old web version used (via rembg). Fast, coarser edges - the refinement stage cleans most of it up."
     },
@@ -59,7 +59,7 @@
       "file": "modnet.onnx",
       "url": "https://huggingface.co/Xenova/modnet/resolve/main/onnx/model.onnx",
       "sizeMB": 25,
-      "sha256": null,
+      "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
       "license": "Apache-2.0",
       "description": "Tiny portrait matting network (25 MB). Real-time on CPU. Best for plain studio backgrounds and very old PCs."
     }
