@@ -1,5 +1,23 @@
 # ePhotography Studio
 
+<!-- readme-sync-bot:toc:start -->
+## Table of Contents
+
+- [What's new compared with the web version](#whats-new-compared-with-the-web-version)
+- [Interface](#interface)
+- [System requirements](#system-requirements)
+- [Quick start (development)](#quick-start-development)
+- [Building installers](#building-installers)
+- [Tests](#tests)
+- [Project structure](#project-structure)
+- [How background removal reaches remove.bg quality offline](#how-background-removal-reaches-removebg-quality-offline)
+- [Cloud (optional)](#cloud-optional)
+- [Updates](#updates)
+- [Troubleshooting](#troubleshooting)
+- [Licence](#licence)
+- [📋 Recommended Sections Checklist](#-recommended-sections-checklist)
+<!-- readme-sync-bot:toc:end -->
+
 ePhotography Studio is an offline desktop app for photo studios. It removes the background from a photo, crops it to the correct Indian passport/visa/PAN size, places as many copies as you want on 4×6 or A4 paper, and prints at the true physical size, with no PhotoScape X step in between.
 
 It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephotograpfyFrontend` and `ephotografyPythonBackend`. The web stack (React → Node → Flask + rembg) has been replaced by a single installable Electron app with a local Python engine. It needs no server, no paid API and no AWS bill.
@@ -199,3 +217,14 @@ AI models are not part of this repository. The app downloads each one on request
 | MODNet Portrait Matting | Apache-2.0 | About 25 MB, the model for basic PCs |
 
 The weights are used under the licence on each model's page. Some of the training datasets behind matting models carry research-only terms of their own. That is a grey area for the models themselves and does not change the licence of this project's code, but read a model's terms before you add it, and take advice before you distribute the app commercially. BRIA RMBG is not included because its weights are non-commercial.
+
+<!-- readme-sync-bot:checklist:start -->
+## 📋 Recommended Sections Checklist
+
+_The bot can't write these automatically — they need your judgment, not a diff. This list updates itself as you add them:_
+
+- [ ] Author / Contact
+- [ ] Contributing Guidelines
+- [ ] Acknowledgements
+- [ ] Deployment
+<!-- readme-sync-bot:checklist:end -->
