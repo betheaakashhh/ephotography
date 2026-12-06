@@ -37,5 +37,3 @@ jobs:
 
       - name: Run all tests
         run: npm run test:all
-        env:
-          EPHOTO_PYTHON: python
