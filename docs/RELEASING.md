@@ -102,6 +102,15 @@ The workflow checks that the tag matches `package.json`, then runs `npm run rele
 - **Releases in the same repo as the workflow:** nothing to set up.
 - **Releases in a separate repo:** add your token as a repository secret named `RELEASE_TOKEN`.
 
+## What is checked before a release is built
+
+The `Release` workflow stops before it builds anything if one of these fails:
+
+1. **Model hashes** (`node scripts/check-models.mjs --strict`): every model in `shared/models.json` needs a pinned sha256. Fix: `npm run pin-models` on your PC, then commit `shared/models.json`.
+2. **All tests** (`npm run test:all`): the JavaScript tests, the engine unit tests and the model registry check. The same tests run on every pull request into `main` (`.github/workflows/ci.yml`), so a problem shows up before the merge.
+
+`npm run release:win` on your own PC runs the hash check first as well. The tag must still match the version in `package.json`. Bump the version with `npm version x.y.z --no-git-tag-version`: it also writes the version into the engine (`scripts/sync-version.mjs`).
+
 ## The installer
 
 The installer's look and pages are described in [INSTALLER.md](INSTALLER.md). Two things matter when you release:

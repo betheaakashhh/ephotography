@@ -1,0 +1,41 @@
+# Runs every automatic test on each pull request into main, so a problem shows up before the merge and
+# not after the release tag. It builds nothing and publishes nothing.
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: npm install
+
+      - name: Create the engine environment
+        run: npm run setup:engine
+        env:
+          EPHOTO_PYTHON: python
+
+      - name: Run all tests
+        run: npm run test:all
+        env:
+          EPHOTO_PYTHON: python
