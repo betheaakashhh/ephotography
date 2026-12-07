@@ -14,7 +14,7 @@ export class EngineError extends Error {
 
 export class EngineClient extends EventEmitter {
   /**
-   * @param {{command:string,args?:string[],cwd?:string,env?:object,restart?:boolean,log?:(l:string)=>void}} opts
+   * @param {{command:string,args?:string[],cwd?:string,env?:object,restart?:boolean,startupTimeout?:number,log?:(l:string)=>void}} opts
    */
   constructor(opts) {
     super();
@@ -42,18 +42,61 @@ export class EngineClient extends EventEmitter {
     });
     const proc = this.proc;
     this.ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new EngineError('Engine did not start within 60 s', 'timeout')), 60000);
-      this.once('$/ready', (params) => {
+      const startupTimeout = this.opts.startupTimeout ?? 120000;
+      const startedAt = Date.now();
+      let settled = false;
+      let timer;
+      const cleanup = () => {
         clearTimeout(timer);
+        this.removeListener('$/ready', onReady);
+        proc.removeListener('error', onError);
+        proc.removeListener('exit', onExit);
+      };
+      const finish = (error, params) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) {
+          reject(error);
+          return;
+        }
         this.state = 'ready';
         this.restarts = 0;
         this.emit('state', this.state, params);
         resolve(params);
-      });
-      proc.once('error', (err) => {
-        clearTimeout(timer);
-        reject(new EngineError(`Could not start engine: ${err.message}`, 'spawn'));
-      });
+      };
+      const onReady = (params) => finish(null, params);
+      const onError = (err) => {
+        const error = new EngineError(`Could not start engine: ${err.message}`, 'spawn');
+        this.opts.log?.(error.message);
+        finish(error);
+        if (this.proc === proc) {
+          this.proc = null;
+          this.ready = null;
+          this.state = 'crashed';
+          this.emit('state', this.state, { error: error.message });
+        }
+      };
+      const onExit = (code, signal) => {
+        const detail = code ?? signal ?? 'unknown';
+        const error = new EngineError(`Engine exited before becoming ready (code ${detail}; command: ${command})`, 'exit');
+        this.opts.log?.(error.message);
+        finish(error);
+      };
+
+      timer = setTimeout(() => {
+        const error = new EngineError(
+          `Engine did not become ready within ${startupTimeout} ms (command: ${command})`,
+          'timeout',
+        );
+        this.opts.log?.(`${error.message}; terminating process after ${Date.now() - startedAt} ms`);
+        finish(error);
+        proc.kill();
+      }, startupTimeout);
+      this.opts.log?.(`Starting engine: ${[command, ...args].join(' ')}`);
+      this.once('$/ready', onReady);
+      proc.once('error', onError);
+      proc.once('exit', onExit);
     });
     this.ready.catch(() => {});
 
