@@ -1,7 +1,7 @@
 {
   "name": "ephotography-studio",
   "productName": "ePhotography Studio",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
   "repository": {
     "type": "git",
