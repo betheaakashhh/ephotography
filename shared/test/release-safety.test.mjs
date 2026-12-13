@@ -65,6 +65,17 @@ test('the GitHub release workflow checks hashes and runs all tests before it bui
   assert.match(ci, /npm run test:all/);
 });
 
+test('the workflows do not point the app at the system Python while the tests run', () => {
+  // EPHOTO_PYTHON wins over engine/.venv inside the app. Set to the system Python it has no onnxruntime, the engine
+  // never starts and the tests fail (seen on the first GitHub run). It is only for creating the venv.
+  for (const file of ['release.yml', 'ci.yml']) {
+    const wf = read('.github', 'workflows', file);
+    const step = wf.split(/^ {6}- /m).find((b) => /name: Run all tests/.test(b));
+    assert.ok(step, `${file}: no "Run all tests" step`);
+    assert.ok(!/EPHOTO_PYTHON/.test(step), `${file}: "Run all tests" must not set EPHOTO_PYTHON`);
+  }
+});
+
 test('apply-package-config only touches the licence and the new scripts, and is safe to run twice', () => {
   const mine = { name: 'x', version: '9.9.9', license: 'UNLICENSED', scripts: { dev: 'a', test: 'b' }, build: { publish: [{ repo: 'keep-me' }] } };
   const { pkg: out, changes } = applyPackageConfig(structuredClone(mine));

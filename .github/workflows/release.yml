@@ -48,10 +48,10 @@ jobs:
         env:
           EPHOTO_PYTHON: python
 
+      # No EPHOTO_PYTHON here: it would make the app use the plain system Python (no onnxruntime) instead of
+      # engine/.venv, and the engine would not start. It is only needed to create the venv above.
       - name: Run all tests
         run: npm run test:all
-        env:
-          EPHOTO_PYTHON: python
 
       - name: Build and upload to the draft release
         run: npm run release:win

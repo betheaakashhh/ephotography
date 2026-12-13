@@ -7,7 +7,8 @@
 //   npm run test:all
 //   node scripts/test-all.mjs --skip-engine      when there is no Python environment yet
 //
-// The engine tests use engine/.venv when it exists (npm run setup:engine), else EPHOTO_PYTHON, else python3 / python.
+// Both the engine tests and the JavaScript tests that start the engine use engine/.venv when it exists
+// (npm run setup:engine). Without it: EPHOTO_PYTHON, else python3 / python.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,8 +23,14 @@ const testFiles = ['shared/test', 'electron/test', 'renderer/test'].flatMap((dir
   return fs.existsSync(abs) ? fs.readdirSync(abs).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => path.join(dir, f)) : [];
 });
 
+const venv = path.join(root, 'engine', '.venv', isWin ? 'Scripts/python.exe' : 'bin/python');
+
+// The app picks EPHOTO_PYTHON before engine/.venv. A plain system Python has no onnxruntime, so the engine would
+// not start and the engine tests in the JavaScript suite would time out. When the venv exists, use it.
+const jsEnv = { ...process.env };
+if (fs.existsSync(venv)) delete jsEnv.EPHOTO_PYTHON;
+
 function findPython() {
-  const venv = path.join(root, 'engine', '.venv', isWin ? 'Scripts/python.exe' : 'bin/python');
   const candidates = [fs.existsSync(venv) ? [venv, []] : null, process.env.EPHOTO_PYTHON ? [process.env.EPHOTO_PYTHON, []] : null,
     ...(isWin ? [['py', ['-3']], ['python', []]] : [['python3', []], ['python', []]])].filter(Boolean);
   for (const [cmd, pre] of candidates) {
@@ -34,13 +41,13 @@ function findPython() {
 }
 
 const parts = [];
-function part(name, cmd, args, cwd = root) {
+function part(name, cmd, args, cwd = root, env = process.env) {
   console.log(`\n=== ${name} ===`);
-  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd });
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd, env });
   parts.push({ name, ok: r.status === 0 });
 }
 
-part('JavaScript tests', process.execPath, ['--test', ...testFiles]);
+part('JavaScript tests', process.execPath, ['--test', ...testFiles], root, jsEnv);
 part('Model registry', process.execPath, [path.join('scripts', 'check-models.mjs')]);
 if (skipEngine) {
   parts.push({ name: 'Engine tests', ok: true, skipped: true });
