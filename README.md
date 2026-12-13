@@ -58,6 +58,7 @@ The interface is a dark workbench in the style of VS Code:
 
 - **Windows 10 or 11 (64-bit).** The app is built on Electron 37, which does not run on Windows 7, 8 or 8.1.
 - A graphics card is optional. Without one, the app runs the AI model on the CPU.
+- **Memory:** the app checks this PC when it starts and keeps the processing within it (**Settings → Processing → Adapt to this PC**, on by default). The design: about 4 GB works with the small MODNet model and the Fast setting, about 8 GB with BiRefNet Lite, 16 GB and more with every setting. These limits are first estimates; **AI Models** shows the class the app found and which model it recommends.
 - AI models are downloaded inside the app (25–930 MB each). See [Licence](#licence) for what each model's terms are.
 
 ## Quick start (development)
@@ -150,6 +151,8 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows install
 3. **Segment** with the chosen ONNX model (BiRefNet Portrait is trained for human hair detail). In Maximum quality, or with **Extra hair pass** turned on, the head is cropped again and shown to the model a second time at larger scale, and the two results are blended smoothly. Maximum also averages the picture with its mirror image.
 4. **Refine.** A colour guided filter snaps the mask to real edges and recovers hair strands. Trimap clamping makes walls fully transparent and clothes fully opaque. Islands are removed and holes filled. Around the head the refinement is gentler (**Keep fine hair**, on by default), so thin loose hairs are not cleaned away as haze.
 5. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
+
+**Adapt to this PC** (Settings → Processing, on by default). The engine measures the PC's memory and cores and puts it in a class from A (strong) to D (minimal). The class caps the working resolution and the extra passes: for example a PC with 8 GB runs Maximum as Balanced. If a photo still runs out of memory it is retried one working-resolution step lower, then with each lighter installed model, and only then with the Classic method; a photo that takes much longer than expected makes the next ones one step lighter (first the mirrored averaging, then the hair pass, then the resolution). Every change is written to **Help → Show Output Log** (`Adapted to this PC: …`) and kept in the photo's result. Turn the setting off to run exactly what you chose. The step a PC was lowered to is remembered until the app restarts.
 6. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
 
 Every model in the list is MIT or Apache-2.0 licensed (see [Licence](#licence)). BRIA RMBG is deliberately not included because its licence is non-commercial.
@@ -195,7 +198,9 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 |---|---|
 | "Processing engine failed to start" | In dev, run `npm run setup:engine`. In an installed app, reinstall, because antivirus software sometimes quarantines `resources/engine`. Check **Panel → Output**. |
 | Busy backgrounds leave clutter | Install an AI model (**AI Models**). *Classic* only handles plain walls. |
-| Slow on an old PC | Use BiRefNet Lite or MODNet, set **Settings → Working resolution** to Fast, and keep **Preload model** on. |
+| Slow on an old PC | Keep **Adapt to this PC** on, use the model that **AI Models** recommends (BiRefNet Lite or MODNet), set **Settings → Working resolution** to Fast, and keep **Preload model** on. |
+| The log says `Adapted to this PC`, or a photo is softer than the resolution I chose | The app lowered the settings because this PC has little memory or the photo ran out of memory. The log line says what was lowered and why. To run exactly what you chose, turn off **Settings → Processing → Adapt to this PC**. A photo that then runs out of memory fails instead of being retried. |
+| Warning *The background is not a plain wall…* | No AI model was used (none is installed, or none fitted into memory), and the Classic method cannot handle this background. Install a model in **AI Models** (the recommended one for this PC is marked). |
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |

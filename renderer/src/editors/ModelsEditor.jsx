@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { describeHardware, recommendedModel } from '../../../shared/tiers.js';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, Progress } from '../components/controls.jsx';
@@ -14,6 +15,8 @@ export function ModelsEditor() {
   const sys = engine.info?.system;
   const gpus = sys?.providers?.filter((p) => p !== 'CPUExecutionProvider').map((p) => p.replace('ExecutionProvider', '').replace('Dml', 'DirectML')) || [];
   const active = settings['ai.model'];
+  const hw = engine.info?.hardware;
+  const recommended = recommendedModel(hw?.tier);
 
   const verify = async (m) => {
     setVerifying(m.id);
@@ -43,8 +46,8 @@ export function ModelsEditor() {
           <div>
             <VscChip />
             <span>
-              <b>{sys ? `${sys.cores} cores` : '…'}</b>
-              <small>{sys ? `${sys.logicalCores} threads · ${sys.platform}` : 'engine starting'}</small>
+              <b>{sys ? `${sys.cores} cores${hw?.ramGiB ? ` · ${Math.round(hw.ramGiB)} GB` : ''}` : '…'}</b>
+              <small>{sys ? describeHardware(hw) || `${sys.logicalCores} threads · ${sys.platform}` : 'engine starting'}</small>
             </span>
           </div>
           <div>
@@ -70,6 +73,7 @@ export function ModelsEditor() {
               <article key={m.id} className={`model-card${isActive ? ' active' : ''}`} aria-label={m.name}>
                 <div className="row">
                   <h3 className="grow">{m.name}</h3>
+                  {recommended === m.id && <Badge tone="success">Recommended for this PC</Badge>}
                   <Badge tone={m.tier === 'Best' ? 'accent' : m.tier === 'Fastest' ? 'cyan' : ''}>{m.tier}</Badge>
                 </div>
                 <p className="muted">{m.description}</p>

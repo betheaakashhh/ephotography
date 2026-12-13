@@ -45,9 +45,22 @@ GPU_BLOCKED: Dict[str, str] = {}
 # Called as on_gpu_fallback(model_path, reason) when a model is moved from GPU to CPU.
 on_gpu_fallback: Optional[Callable[[str, str], None]] = None
 
+OOM_HINTS = ("not enough memory", "out of memory", "outofmemory", "insufficient memory", "failed to allocate",
+             "unable to allocate", "cannot allocate memory", "bad allocation", "bad_alloc", "memoryallocation",
+             "8007000e")
+
+
+def is_oom(exc: BaseException) -> bool:
+    """Did this error come from running out of memory (Python, NumPy, OpenCV, ONNX Runtime or DirectML)?"""
+    if isinstance(exc, MemoryError):
+        return True
+    msg = f"{type(exc).__name__} {exc}".lower()
+    return any(h in msg for h in OOM_HINTS)
+
+
 def friendly_gpu_reason(exc: BaseException) -> str:
     msg = str(exc).lower()
-    if any(h in msg for h in ("not enough memory", "out of memory", "8007000e", "failed to allocate", "bad allocation", "memoryallocation")):
+    if is_oom(exc):
         return "the graphics card ran out of memory"
     if any(h in msg for h in ("887a0005", "887a0006", "device removed", "device hung")):
         return "the graphics driver reset"
@@ -105,6 +118,18 @@ def pick_providers(device: str = "auto") -> List[str]:
     return order
 
 
+def choose_providers(path: str, device: str = "auto") -> Tuple[str, List[str]]:
+    """Where does this model run? The one place that decides; everything else asks here.
+
+    The CPU is used when the user asked for it, or when this model already failed on the GPU on this PC
+    (``GPU_BLOCKED``, remembered by the app across restarts). Otherwise the graphics providers that exist
+    (CUDA, DirectML, CoreML, ROCm) come first and the CPU is the last link of the chain.
+    Returns (device the session is cached under, provider chain)."""
+    if device != "cpu" and os.path.abspath(path) in GPU_BLOCKED:
+        device = "cpu"
+    return device, pick_providers(device)
+
+
 class SessionCache:
     """Small LRU of ONNX sessions keyed by (model path, device)."""
 
@@ -117,14 +142,13 @@ class SessionCache:
     def get(self, path: str, device: str = "auto", threads: Optional[int] = None):
         if ort is None:
             raise RuntimeError("onnxruntime is not installed")
-        if device != "cpu" and os.path.abspath(path) in GPU_BLOCKED:
-            device = "cpu"
+        device, providers = choose_providers(path, device)
         key = (os.path.abspath(path), device)
         with self._lock:
             if key in self._items:
                 self._items.move_to_end(key)
                 return self._items[key]
-        sess = self._create(path, device, threads)
+        sess = self._create(path, providers, threads)
         with self._lock:
             self._items[key] = sess
             self._items.move_to_end(key)
@@ -143,8 +167,7 @@ class SessionCache:
             for key in [k for k in self._items if k[0] == ap]:
                 del self._items[key]
 
-    def _create(self, path: str, device: str, threads: Optional[int]):
-        providers = pick_providers(device)
+    def _create(self, path: str, providers: List[str], threads: Optional[int]):
         errors = []
         # try the preferred chain first, then CPU only
         for chain in (providers, ["CPUExecutionProvider"]):

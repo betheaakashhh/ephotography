@@ -90,6 +90,20 @@ export class ModelManager {
     return any ? { id: any.id, path: this.file(any), kind: any.kind } : null;
   }
 
+  /**
+   * Lighter installed models to try when the chosen one runs out of memory, closest in size first.
+   * @param {{id:string}|null} primary the model that resolve() returned
+   */
+  fallbacks(primary, max = 2) {
+    const p = primary && this.registry.models.find((x) => x.id === primary.id);
+    if (!p) return [];
+    return this.registry.models
+      .filter((m) => m.id !== p.id && m.sizeMB < p.sizeMB && this.installed(m))
+      .sort((a, b) => b.sizeMB - a.sizeMB)
+      .slice(0, max)
+      .map((m) => ({ id: m.id, path: this.file(m), kind: m.kind }));
+  }
+
   async download(id) {
     const m = this.registry.models.find((x) => x.id === id);
     if (!m) throw new Error(`Unknown model ${id}`);

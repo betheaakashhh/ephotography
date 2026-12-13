@@ -49,6 +49,24 @@ Stored in `results/baseline-before-upgrade.json` and `results/after-phase1.json`
 - It does not test the mirrored (flip) averaging. A simulated network has no random errors to average away, so that feature is covered by a unit test for correctness only.
 - Watch one thing on real photos: a light grey fringe around the hair on a **white** background. If you see it, turn off **Keep fine hair** in Settings → Processing, and tell me, because the hair-zone black point (`hairBlackPoint`, default 0.03) may need to go up.
 
+## Real photos: `real.py`
+
+The synthetic scenes check the code. They cannot tell you how the real model behaves on your photos, or what a PC can afford. `real.py` runs your own photos through several settings and gives you what can be measured without a ground truth: time per photo, peak memory per setting (each setting runs in a fresh process), three simple mask measurements, and one contact sheet per photo with every setting side by side, on white and on grey.
+
+```bash
+cd engine
+.venv\Scripts\python -m bench.real --photos D:\samples --model "%APPDATA%\ePhotography Studio\models\BiRefNet-portrait-epoch_150.onnx" --limit 20
+.venv\Scripts\python -m bench.real --photos D:\samples --model ... --variants fast,balanced,max
+.venv\Scripts\python -m bench.real --memory        # memory of the cleanup stage, no photos or model needed
+.venv\Scripts\python -m bench.real --selftest      # the whole flow on two drawn photos
+```
+
+Settings: `fast`, `balanced`, `balanced-nokeep` (Keep fine hair off), `balanced+hair`, `max`. Results go to `bench/results/real-<time>/`: `report.md`, `report.csv`, `sheet-<photo>.jpg`. Your photos are only read; nothing leaves the PC.
+
+How to read it: *faint hair* is the amount of faint opacity around the head (more = more strands kept), *edge band* the share of half-transparent pixels in the head crop, *haze* the mean opacity along the top and sides of the picture, which should be near zero. More faint hair at the same haze means strands were kept; more faint hair with more haze can be a grey fringe, so look at the sheet on white. The numbers choose between settings on the same photos. They do not say a result is right: look at the sheets.
+
+`--memory` prints the peak memory of everything except the AI network, for each working resolution, on a drawn 22 MP photo. The values in `ephoto_engine/hardware.py` (`MEMORY_GIB`) come from this on the machine the engine was built on (0.44, 0.78 and 2.01 GB for Fast, Balanced, Maximum). Run it on a Windows PC to compare.
+
 ## Files
 
 ```
@@ -56,6 +74,7 @@ bench/synth.py     synthetic scenes with known alpha
 bench/fakenet.py   stand-in network (1024 px input, softening, strand flattening)
 bench/metrics.py   the four scores
 bench/run.py       variants, table, --json output
+bench/real.py      your own photos: time, memory, contact sheets
 bench/results/     stored runs
 ```
 

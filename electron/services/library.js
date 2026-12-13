@@ -410,8 +410,13 @@ export class Library {
   // ------------------------------------------------------------ processing
   processOptions() {
     const model = this.models.resolve(this.settings.get('ai.model'));
+    const adapt = !!this.settings.get('ai.autoTune');
     return {
       model,
+      // "Adapt to this PC": the engine caps the settings to the PC, retries a photo that runs out of memory one
+      // step lighter and, if needed, with these lighter installed models (engine/ephoto_engine/adaptive.py)
+      adapt,
+      fallbackModels: adapt ? this.models.fallbacks(model) : [],
       device: this.settings.get('ai.device'),
       quality: this.settings.get('ai.quality'),
       framing: this.settings.get('ai.framing'),
@@ -457,6 +462,8 @@ export class Library {
             input: this.sourcePath(r),
             outDir: dir,
             model: opts.model,
+            adapt: opts.adapt,
+            fallbackModels: opts.fallbackModels,
             device: opts.device,
             quality: opts.quality,
             framing: opts.framing,

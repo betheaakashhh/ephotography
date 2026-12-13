@@ -415,7 +415,7 @@ export function createMockApi() {
       stats: api['app.stats'](),
       batch: summary(),
       sync: { ...sync },
-      engine: { state: 'ready', info: { version: '2.0.0', system: { platform: 'Windows', cores: 6, logicalCores: 12, gpu: true, providers: ['DmlExecutionProvider', 'CPUExecutionProvider'], onnxruntime: '1.23.2' }, faceModel: true, heif: true } },
+      engine: { state: 'ready', info: { version: '2.0.0', system: { platform: 'Windows', cores: 6, logicalCores: 12, gpu: true, providers: ['DmlExecutionProvider', 'CPUExecutionProvider'], onnxruntime: '1.23.2' }, hardware: { ramGiB: 15.8, availableGiB: 9.4, cores: 6, tier: 'A', label: 'strong', summary: 'This PC: 15.8 GB memory, 6 cores, GPU available -> class A (strong)' }, faceModel: true, heif: true } },
       dbDriver: 'better-sqlite3',
       libraryRoot: 'C:\\Users\\Studio\\AppData\\Roaming\\ePhotography Studio\\library',
       logs: logs.slice(),

@@ -21,10 +21,12 @@ from typing import Any, Dict, Optional
 import cv2
 import numpy as np
 
+from . import adaptive, hardware
 from . import face as facemod
 from . import imageio
 from . import matting
-from .rpc import Context, RpcError
+from . import runtime
+from .rpc import Cancelled, Context, RpcError
 from .segment import get_segmenter
 
 QUALITY = {
@@ -109,16 +111,104 @@ def effective_head(face_head_px: float, roi_w: int, roi_h: int, quality: str) ->
     return face_head_px * min(scale, 1.0)
 
 
+def _model_ok(m: Optional[Dict[str, Any]]) -> bool:
+    return bool(m and m.get("path") and os.path.exists(m["path"]))
+
+
 def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
+    """Cut one photo out. With ``adapt`` in the request (the app sends it unless the user switched
+    "Adapt to this PC" off) the work is matched to this PC (``adaptive.py``):
+
+      * the PC's tier caps the working resolution and the extras the user asked for,
+      * a photo that runs out of memory is retried one working-resolution step lower, then with each lighter
+        installed model in ``fallbackModels``, and only then with the classic method,
+      * a photo that took longer than the time budget lowers the next photos by one step.
+
+    Without ``adapt`` the request runs exactly as asked, as before."""
+    if not p.get("adapt"):
+        plan = adaptive.requested_plan(p)
+        return _process_once(p, ctx, plan, p.get("model") or {}, strict_memory=False)
+
+    requested = adaptive.requested_plan(p)
+    info = hardware.probe()
+    tier = hardware.tier_for(info["ramGiB"], info["cores"])  # type: ignore[arg-type]
+    budget = float(p["timeBudget"]) if p.get("timeBudget") is not None else float(tier.budget_s)
+    capped, cap_notes = adaptive.apply_ceiling(requested, tier)
+    models = [m for m in [p.get("model") or {}] + list(p.get("fallbackModels") or []) if _model_ok(m)] or [p.get("model") or {}]
+    if not _model_ok(models[0]):  # classic cut-out: no network, so the extras are not a question
+        cap_notes = [n for n in cap_notes if n.startswith("working resolution")]
+    notes: list = []
+    result: Optional[Dict[str, Any]] = None
+
+    for mi, model in enumerate(models):
+        key = str(model.get("id") or model.get("path") or "classic")
+        base = capped
+        plan = adaptive.GOVERNOR.current(key, base)
+        if plan != base:
+            notes.append(f"{model.get('id') or 'model'}: earlier photos on this PC were slow or ran out of memory, starting at {plan.describe()}")
+        fitted, why = adaptive.fit_memory(plan, hardware.available_gib())
+        if why:
+            notes.append(f"{why}: working resolution {adaptive.QUALITY_NAME[plan.quality]} -> {adaptive.QUALITY_NAME[fitted.quality]}")
+            plan = fitted
+        while True:
+            try:
+                t_try = time.perf_counter()
+                result = _process_once(p, ctx, plan, model, strict_memory=True)
+                elapsed = time.perf_counter() - t_try - result["timings"].get("modelLoad", 0) / 1000.0
+                if adaptive.is_slow(elapsed, budget):
+                    lighter = adaptive.step_down(plan)
+                    if lighter is not None:
+                        adaptive.GOVERNOR.remember(key, base, lighter)
+                        notes.append(f"this photo took {elapsed:.0f} s (limit {budget:.0f} s): next photos use {lighter.describe()}")
+                break
+            except Cancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                if not runtime.is_oom(exc):
+                    raise
+                lower = adaptive.lower_quality(plan)
+                if lower is None:
+                    notes.append(f"out of memory at {plan.describe()}")
+                    capped = plan  # a lighter model starts from the lightest setting that was tried
+                    break
+                notes.append(f"out of memory at {plan.describe()}: retrying at {lower.describe()}")
+                adaptive.GOVERNOR.remember(key, base, lower)
+                plan = lower
+        if result is not None:
+            break
+        if mi + 1 < len(models):
+            notes.append(f"switching to the lighter model {models[mi + 1].get('id') or 'model'}")
+
+    if result is None:  # nothing fitted: the classic method needs almost no memory
+        notes.append("no AI model fitted into memory: classic cut-out used")
+        result = _process_once(p, ctx, adaptive.Plan("fast", False, False), {}, strict_memory=False)
+
+    steps = cap_notes + notes
+    for line in steps:
+        _log_once(ctx, f"Adapted to this PC: {line}", "warn" if "memory" in line else "info")
+    result["adapt"] = {"tier": tier.letter, "steps": steps} if steps else None
+    return result
+
+
+_LOGGED: set = set()
+
+
+def _log_once(ctx: Context, line: str, level: str) -> None:
+    """A batch of 50 photos would repeat the same note 50 times; every photo still keeps it in its result."""
+    if line not in _LOGGED:
+        _LOGGED.add(line)
+        ctx.log(line, level)
+
+
+def _process_once(p: Dict[str, Any], ctx: Context, plan: "adaptive.Plan", model: Dict[str, Any], strict_memory: bool) -> Dict[str, Any]:
     t0 = time.perf_counter()
     timings: Dict[str, float] = {}
     src = p["input"]
     out_dir = p["outDir"]
     os.makedirs(out_dir, exist_ok=True)
-    quality = p.get("quality", "balanced")
+    quality = plan.quality
     head_target, max_side = QUALITY.get(quality, QUALITY["balanced"])
     framing = p.get("framing", "portrait")
-    model = p.get("model") or {}
 
     ctx.progress("load", 2)
     rgb = imageio.load_rgb(src)
@@ -159,12 +249,14 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     providers = []
     zoomed = False
     # extra passes cost one more network run each: the hair pass is always on in "max", opt-in elsewhere;
-    # averaging with a mirrored copy is "max" only
-    zoom_pass = bool(p.get("hairPass", quality == "max"))
-    flip_avg = bool(p.get("flipAverage", quality == "max"))
-    if model.get("path") and os.path.exists(model["path"]):
+    # averaging with a mirrored copy is "max" only (the plan holds the answer, see adaptive.requested_plan)
+    zoom_pass = plan.hair_pass
+    flip_avg = plan.flip
+    if _model_ok(model):
         try:
+            t_load = time.perf_counter()
             seg = get_segmenter(model["path"], model.get("kind", "birefnet"), p.get("device", "auto"), p.get("threads"))
+            timings["modelLoad"] = time.perf_counter() - t_load
             ctx.progress("segment", 20, model=model.get("id"))
             coarse = seg.predict(work, flip=flip_avg)
             used_model = model.get("id") or os.path.basename(model["path"])
@@ -185,7 +277,11 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
                 except Exception as exc:  # noqa: BLE001
                     ctx.log(f"Hair pass skipped ({exc})", "warn")
                 timings["zoom"] = time.perf_counter() - tz
+        except Cancelled:
+            raise
         except Exception as exc:  # noqa: BLE001
+            if strict_memory and runtime.is_oom(exc):
+                raise  # process_photo retries one step lighter instead of falling back to classic
             ctx.log(f"AI model failed ({exc}); using classic segmentation", "warn")
             coarse = matting.classic_segment(work, wface)
     else:
@@ -221,6 +317,12 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         warnings = facemod.face_quality(wface, work.shape)
     else:
         warnings.append({"code": "no-face", "message": "No face found - centre crop is used, adjust manually"})
+    if used_model == "classic":
+        wall = matting.background_check(work, wface)
+        if not wall["plain"]:
+            warnings.append({"code": "classic-busy-background",
+                             "message": "The background is not a plain wall, and no AI model was used, so the cut-out may be wrong. "
+                                        "Download or select an AI model in Settings > Processing (AI model)."})
 
     # ---- 7. write outputs ------------------------------------------------------
     t = time.perf_counter()
@@ -246,6 +348,7 @@ def process_photo(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         "faces": len(faces),
         "warnings": warnings,
         "model": used_model,
+        "plan": {"quality": quality, "hairPass": zoomed, "flip": bool(flip_avg and used_model != "classic")},
         "hairPass": zoomed,
         "workHead": round(wface["chinY"] - wface["crownY"]) if wface is not None else None,
         "providers": providers,
