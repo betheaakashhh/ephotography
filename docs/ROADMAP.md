@@ -5,13 +5,14 @@ Each version is a small release that can be tested and rolled back on its own. A
 | Version | Theme | Contents | Status |
 |---|---|---|---|
 | 2.3.0 | Finer hair, new installer | Keep fine hair, extra hair pass, mirrored averaging in Maximum, cut-out benchmark, new installer, update-check fix | Released |
-| 2.3.1 | Release safety | MIT licence in the repo and in `package.json`; every model needs a pinned sha256 before a release; all tests run in GitHub before a release is built and on every pull request; one version number in the app and the engine; README fixes | This release |
-| 2.4.0 | Works on basic PCs | PC check at first start; automatic step-down (full, single model, MODNet, classic) when memory runs out; a plain-wall check before classic is used; provider selection in one place; a tool to score real photos | Planned |
+| 2.3.1 | (not published) | The build of this version failed before it was published, so its contents shipped as 2.3.2 | Skipped |
+| 2.3.2 | Release safety | MIT licence in the repo and in `package.json`; every model needs a pinned sha256 before a release; all tests run in GitHub before a release is built and on every pull request; one version number in the app and the engine; a clear message when the engine cannot start; README fixes | Released |
+| 2.4.0 | Works on basic PCs | The app checks the PC (class A–D) and keeps the working resolution and the extra passes within it (**Adapt to this PC**); a photo that runs out of memory is retried one step lighter, then with a lighter installed model, then with Classic; a slow photo makes the next ones lighter; a plain-wall check before Classic is trusted; one function decides where a model runs; `engine/bench/real.py` measures time and memory on real photos | This release |
 | 2.5.0 | Better hair | A matting pass on the hair edge only, in Maximum quality; optional model download of about 100–300 MB | Planned |
 | 2.6.0 | Printer colour | Printer-type presets, ICC profile import, soft-proof, rendering intent, calibration sheet, paper-white check; locked off for ID photos | Planned |
 | 2.7.0 | Enhance to 2K | A separate upscale tool, not available in ID mode | Planned |
 
-Patch versions (2.4.1 and so on) are for bugs found while testing a release. Version numbers are not skipped.
+Patch versions (2.4.1 and so on) are for bugs found while testing a release. Version numbers are not skipped on purpose; 2.3.1 is the one exception, because its build never reached a release.
 
 ## Rules for every release
 

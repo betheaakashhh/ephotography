@@ -1,0 +1,2 @@
+{"photo": "big-photo.png", "variant": "balanced", "ok": true, "seconds": 4.59, "model": "fake", "plan": {"quality": "balanced", "hairPass": false, "flip": false}, "faces": 1, "hairPass": false, "warnings": [], "timings": {"load": 780, "face": 0, "modelLoad": 0, "segment": 20, "refine": 2199, "foreground": 1000, "save": 517, "total": 4571}, "faintHair": 78.3, "edgeBand": 3.89, "haze": 0.0, "zone": [0, 0, 2070, 1890]}
+{"variant": "balanced", "peakGiB": 0.7654571533203125, "_peak": true}

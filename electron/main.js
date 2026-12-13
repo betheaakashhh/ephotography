@@ -137,6 +137,7 @@ async function startEngine() {
     ctx.engineInfo = await engine.call('engine.info');
     const sys = ctx.engineInfo.system;
     log.info(`Engine ${ctx.engineInfo.version} ready in ${Date.now() - t} ms · ${sys.cores} cores · ${sys.gpu ? 'GPU: ' + sys.providers.filter((p) => p !== 'CPUExecutionProvider').join(', ') : 'CPU only'}`);
+    if (ctx.engineInfo.hardware?.summary) log.info(ctx.engineInfo.hardware.summary);
     send('engine:state', { state: engine.state, info: ctx.engineInfo });
     if (settings.get('ai.preload')) {
       const m = models.resolve(settings.get('ai.model'));

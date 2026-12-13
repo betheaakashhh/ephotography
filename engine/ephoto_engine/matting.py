@@ -289,3 +289,34 @@ def classic_segment(rgb: np.ndarray, face: Optional[Dict[str, Any]]) -> np.ndarr
     if scale < 1:
         a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
     return a
+
+
+def background_check(rgb: np.ndarray, face: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Is the background a plain wall? Looks only at places the subject cannot be (beside the head and above it).
+
+    ``clutter`` is the share of those pixels with local detail: edges, patterns, objects, shelves. Soft shading
+    across the wall and camera noise are blurred away on purpose, so a lit but plain wall still counts as plain.
+    The classic cut-out (no AI model) can only handle plain walls, so it asks this before it trusts itself."""
+    h, w = rgb.shape[:2]
+    s = min(1.0, 400.0 / max(h, w))
+    small = cv2.resize(rgb, (max(8, int(w * s)), max(8, int(h * s))), interpolation=cv2.INTER_AREA) if s < 1 else rgb
+    sh, sw = small.shape[:2]
+    gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    mask = np.zeros((sh, sw), bool)
+    if face is not None:
+        head = max(1.0, (face["chinY"] - face["crownY"]) * s)
+        cx = face["cx"] * s
+        left, right = int(max(0, cx - 1.0 * head)), int(min(sw, cx + 1.0 * head))
+        low = int(min(sh, (face["chinY"] * s) + 0.5 * head))  # above the shoulders
+        mask[:low, :left] = True
+        mask[:low, right:] = True
+        mask[: int(max(0, face["crownY"] * s - 0.15 * head)), :] = True
+    else:
+        mask[: int(sh * 0.6), : int(sw * 0.15)] = True
+        mask[: int(sh * 0.6), int(sw * 0.85):] = True
+        mask[: int(sh * 0.1), :] = True
+    if mask.sum() < 64:
+        return {"plain": True, "clutter": 0.0, "checked": False}
+    dog = cv2.GaussianBlur(gray, (0, 0), 1.5) - cv2.GaussianBlur(gray, (0, 0), 12.0)
+    clutter = float((np.abs(dog[mask]) > 8.0).mean())
+    return {"plain": clutter < 0.04, "clutter": round(clutter, 3), "checked": True}

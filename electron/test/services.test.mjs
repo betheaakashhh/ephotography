@@ -32,13 +32,13 @@ const stacks = []; // every stack opened by a test, so the databases can be clos
 const quietLog = { info() {}, warn() {}, error() {}, engine() {} };
 const noModels = { resolve: () => null, list: () => [] };
 
-async function makeStack(name) {
+async function makeStack(name, models = noModels) {
   const dir = path.join(tmp, name);
   const bus = new EventEmitter();
   const settings = new Settings(path.join(dir, 'settings.json'));
   const paths = new LibraryPaths(path.join(dir, 'library'));
   const db = await openDatabase(path.join(paths.root, 'ephotography.db'), { preferNative: false });
-  const library = new Library({ db, paths, engine, settings, models: noModels, specs: specs.specs, papers: papers.papers, bus, log: quietLog });
+  const library = new Library({ db, paths, engine, settings, models, specs: specs.specs, papers: papers.papers, bus, log: quietLog });
   const batch = new BatchQueue({ db, library, settings, bus, log: quietLog });
   const stack = { dir, bus, settings, paths, db, library, batch };
   stacks.push(stack);
@@ -262,4 +262,39 @@ test('GPU fallback is remembered per model and sent to the engine', async () => 
   again.clearGpuBlock('birefnet-portrait');
   assert.deepEqual(again.gpuBlockedPaths(), []);
   assert.deepEqual((await engine.call('engine.configure', { gpuBlocked: [] })).gpuBlocked, []);
+});
+
+test('engine.info tells the app what this PC can handle (hardware class A-D)', async () => {
+  const info = await engine.call('engine.info');
+  assert.match(info.hardware.tier, /^[ABCD]$/);
+  assert.ok(['fast', 'balanced', 'max'].includes(info.hardware.caps.quality));
+  assert.match(info.hardware.summary, /^This PC: .*class [ABCD]/);
+  const r = await engine.call('engine.configure', { resetAdaptive: true });
+  assert.ok(r, 'configure accepts resetAdaptive');
+});
+
+test('"Adapt to this PC": lighter installed models are offered as fallbacks, and the setting reaches the engine call', async () => {
+  const dir = path.join(tmp, 'models-fallback');
+  fs.mkdirSync(dir, { recursive: true });
+  const registry = J('shared/models.json');
+  const mm = new ModelManager({ dir, registry, engine, bus: new EventEmitter(), log: quietLog });
+  const fileOf = (id) => path.join(dir, registry.models.find((m) => m.id === id).file);
+  for (const id of ['birefnet-portrait', 'birefnet-lite', 'u2net-human']) fs.writeFileSync(fileOf(id), Buffer.alloc(2 * 1024 * 1024)); // installed() wants > 1 MB
+
+  const primary = mm.resolve('birefnet-portrait');
+  assert.deepEqual(mm.fallbacks(primary).map((m) => m.id), ['birefnet-lite', 'u2net-human'], 'closest in size first, only installed ones');
+  assert.deepEqual(mm.fallbacks(primary, 1).map((m) => m.id), ['birefnet-lite']);
+  assert.equal(mm.fallbacks(primary)[0].path, fileOf('birefnet-lite'));
+  assert.deepEqual(mm.fallbacks(mm.resolve('u2net-human')), [], 'nothing lighter is installed');
+  assert.deepEqual(mm.fallbacks(null), [], 'classic mode has no fallbacks');
+
+  const A = await makeStack('adapt', mm);
+  A.settings.set('ai.model', 'birefnet-portrait');
+  let o = A.library.processOptions();
+  assert.equal(o.adapt, true, 'on by default');
+  assert.deepEqual(o.fallbackModels.map((m) => m.id), ['birefnet-lite', 'u2net-human']);
+  A.settings.set('ai.autoTune', false);
+  o = A.library.processOptions();
+  assert.equal(o.adapt, false);
+  assert.deepEqual(o.fallbackModels, [], 'switched off: run exactly what was chosen');
 });

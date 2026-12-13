@@ -16,7 +16,7 @@ sys.stdout = sys.stderr
 from . import __version__  # noqa: E402
 from . import compose as composemod  # noqa: E402
 from . import face as facemod  # noqa: E402
-from . import develop, imageio, pipeline, render, runtime  # noqa: E402
+from . import adaptive, develop, hardware, imageio, pipeline, render, runtime  # noqa: E402
 from .rpc import Context, RpcError, Server  # noqa: E402
 
 server = Server(out=_PROTOCOL_OUT)
@@ -32,9 +32,12 @@ def ping(p, ctx: Context):
 
 @server.method("engine.info")
 def info(p, ctx: Context):
+    hw = hardware.probe()
+    hw["summary"] = hardware.describe(hw)  # one line for the Output log
     return {
         "version": __version__,
         "system": runtime.system_info(),
+        "hardware": hw,
         "faceModel": os.path.exists(facemod.DEFAULT_YUNET),
         "heif": imageio.HEIF,
         "formats": sorted(imageio.SUPPORTED_EXT),
@@ -43,8 +46,12 @@ def info(p, ctx: Context):
 
 @server.method("engine.configure", heavy=True)
 def configure(p, ctx: Context):
-    """Runtime options from the app. gpuBlocked: model paths that must run on CPU."""
+    """Runtime options from the app. gpuBlocked: model paths that must run on CPU.
+    resetAdaptive: forget the steps photos were lowered to (see adaptive.py)."""
     from . import segment
+
+    if p.get("resetAdaptive"):
+        adaptive.GOVERNOR.reset()
 
     if "gpuBlocked" in p:
         before = dict(runtime.GPU_BLOCKED)
