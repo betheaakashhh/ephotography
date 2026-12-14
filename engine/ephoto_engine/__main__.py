@@ -48,7 +48,7 @@ def info(p, ctx: Context):
 def configure(p, ctx: Context):
     """Runtime options from the app. gpuBlocked: model paths that must run on CPU.
     resetAdaptive: forget the steps photos were lowered to (see adaptive.py)."""
-    from . import segment
+    from . import matte, segment
 
     if p.get("resetAdaptive"):
         adaptive.GOVERNOR.reset()
@@ -58,6 +58,7 @@ def configure(p, ctx: Context):
         runtime.set_gpu_blocked(p.get("gpuBlocked") or [])
         if set(before) != set(runtime.GPU_BLOCKED):
             segment._segmenters.clear()
+            matte._matters.clear()
             runtime.SESSIONS.clear()
     return {"gpuBlocked": sorted(runtime.GPU_BLOCKED)}
 
@@ -65,10 +66,12 @@ def configure(p, ctx: Context):
 @server.method("models.verify", heavy=True)
 def models_verify(p, ctx: Context):
     """Load a downloaded model and run one tiny inference (integrity check + warm-up)."""
+    from .matte import MATTE_KINDS, get_matter
     from .segment import get_segmenter
 
     pipeline.require(p, "path", "kind")
-    seg = get_segmenter(p["path"], p["kind"], p.get("device", "auto"), p.get("threads"))
+    # a matting model (fine-hair add-on) is checked the same way as a segmentation model
+    seg = (get_matter if p["kind"] in MATTE_KINDS else get_segmenter)(p["path"], p["kind"], p.get("device", "auto"), p.get("threads"))
     import time
 
     t = time.perf_counter()
@@ -90,9 +93,10 @@ def warmup(p, ctx: Context):
 
 @server.method("engine.unload", heavy=True)
 def unload(p, ctx: Context):
-    from . import segment
+    from . import matte, segment
 
     segment._segmenters.clear()
+    matte._matters.clear()
     runtime.SESSIONS.clear()
     return True
 

@@ -75,7 +75,7 @@ class TierTests(unittest.TestCase):
             info = hardware.probe()
         self.assertEqual((info["tier"], info["ramGiB"], info["cores"]), ("C", 7.7, 4))
         self.assertEqual(info["gpuProviders"], ["DmlExecutionProvider"])
-        self.assertEqual(info["caps"], {"quality": "balanced", "flip": False, "hairPass": True})
+        self.assertEqual(info["caps"], {"quality": "balanced", "flip": False, "hairPass": True, "matte": False})
         line = hardware.describe(info)
         self.assertIn("7.7 GB memory", line)
         self.assertIn("class C", line)
@@ -255,14 +255,14 @@ class AdaptedPhotoTests(unittest.TestCase):
 
     def test_a_strong_pc_changes_nothing(self):
         res, ctx = self.run_photo(self.net(), quality="max")
-        self.assertEqual(res["plan"], {"quality": "max", "hairPass": True, "flip": True})
+        self.assertEqual(res["plan"], {"quality": "max", "hairPass": True, "flip": True, "matte": False})
         self.assertIsNone(res["adapt"])
         self.assertEqual(ctx.logs, [])
 
     def test_a_basic_pc_caps_maximum_and_says_so_once(self):
         with mock.patch.dict(os.environ, {"EPHOTO_TIER": "C"}):
             res, ctx = self.run_photo(self.net(), quality="max")
-            self.assertEqual(res["plan"], {"quality": "balanced", "hairPass": True, "flip": False})
+            self.assertEqual(res["plan"], {"quality": "balanced", "hairPass": True, "flip": False, "matte": False})
             self.assertEqual(res["adapt"]["tier"], "C")
             self.assertTrue(any("Maximum -> Balanced" in s for s in res["adapt"]["steps"]))
             first = len(ctx.logs)
@@ -274,7 +274,7 @@ class AdaptedPhotoTests(unittest.TestCase):
     def test_the_minimal_pc_runs_fast_without_extras(self):
         with mock.patch.dict(os.environ, {"EPHOTO_TIER": "D"}):
             res, _ = self.run_photo(self.net(), quality="max")
-        self.assertEqual(res["plan"], {"quality": "fast", "hairPass": False, "flip": False})
+        self.assertEqual(res["plan"], {"quality": "fast", "hairPass": False, "flip": False, "matte": False})
 
     def test_classic_mode_does_not_talk_about_extras_it_never_had(self):
         with mock.patch.dict(os.environ, {"EPHOTO_TIER": "D"}):
@@ -341,12 +341,12 @@ class AdaptedPhotoTests(unittest.TestCase):
     # ------------------------------------------------------------ slowness
     def test_a_slow_photo_lowers_the_next_ones_by_one_step(self):
         res, ctx = self.run_photo(self.net(), quality="max", timeBudget=1e-6)
-        self.assertEqual(res["plan"], {"quality": "max", "hairPass": True, "flip": True}, "the slow photo itself is kept")
+        self.assertEqual(res["plan"], {"quality": "max", "hairPass": True, "flip": True, "matte": False}, "the slow photo itself is kept")
         self.assertTrue(any("took" in s and "next photos" in s for s in res["adapt"]["steps"]))
         res2, _ = self.run_photo(self.net(), quality="max", timeBudget=1e-6)
-        self.assertEqual(res2["plan"], {"quality": "max", "hairPass": True, "flip": False})
+        self.assertEqual(res2["plan"], {"quality": "max", "hairPass": True, "flip": False, "matte": False})
         res3, _ = self.run_photo(self.net(), quality="max", timeBudget=1e-6)
-        self.assertEqual(res3["plan"], {"quality": "max", "hairPass": False, "flip": False})
+        self.assertEqual(res3["plan"], {"quality": "max", "hairPass": False, "flip": False, "matte": False})
 
     def test_no_budget_no_step(self):
         for _ in range(2):

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describeHardware, recommendedModel } from '../../../shared/tiers.js';
+import { addOnStatus, describeHardware, recommendedModel } from '../../../shared/tiers.js';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, Progress } from '../components/controls.jsx';
@@ -9,6 +9,7 @@ import { useStore } from '../store.js';
 
 export function ModelsEditor() {
   const models = useStore((s) => s.models);
+  const addOns = useStore((s) => s.matting);
   const settings = useStore((s) => s.settings);
   const engine = useStore((s) => s.engine);
   const [verifying, setVerifying] = useState(null);
@@ -154,10 +155,85 @@ export function ModelsEditor() {
             )}
           </article>
         </div>
+        {addOns.length > 0 && (
+          <section aria-label="Add-ons" style={{ marginTop: 26 }}>
+            <h2 className="section-title">Add-ons</h2>
+            <div className="model-grid">
+              {addOns.map((m) => (
+                <AddOnCard key={m.id} m={m} hw={hw} enabled={!!settings['ai.matting']} verifying={verifying === m.id} onVerify={() => verify(m)} />
+              ))}
+            </div>
+          </section>
+        )}
         <p className="subtle" style={{ marginTop: 18 }}>
           All models are MIT or Apache-2.0 licensed and safe for commercial studio use. Downloads resume if the connection drops, and files are checked before use.
         </p>
       </div>
     </div>
+  );
+}
+
+/** Where the add-on stands on this PC, in words. Pure, so the wording is tested (shared/tiers.js). */
+function AddOnCard({ m, hw, enabled, verifying, onVerify }) {
+  const status = addOnStatus({ installed: m.installed, enabled, hw });
+  return (
+    <article className={`model-card${status.active ? ' active' : ''}`} aria-label={m.name}>
+      <div className="row">
+        <h3 className="grow">{m.name}</h3>
+        <Badge>{m.tier}</Badge>
+      </div>
+      <p className="muted">{m.description}</p>
+      <div className="model-meta">
+        <span>{m.sizeMB} MB</span>
+        <span>{m.license}</span>
+        <span>{m.kind}</span>
+      </div>
+      <div className="model-note" role="note">
+        <VscInfo aria-hidden="true" />
+        <span className="grow">{status.text}</span>
+        {status.canEnable && (
+          <button type="button" className="btn sm ghost" onClick={() => A.setSetting('ai.matting', true)}>
+            Turn on
+          </button>
+        )}
+      </div>
+      {m.downloading ? (
+        <div className="col" style={{ gap: 6 }}>
+          <Progress value={(m.received / m.total) * 100} label={`Downloading ${m.name}`} />
+          <div className="row">
+            <span className="subtle grow">
+              {bytes(m.received)} of {bytes(m.total)} · {bytes(m.speed)}/s
+            </span>
+            <button type="button" className="btn sm" onClick={() => invoke('models.cancel', m.id)}>
+              <VscDebugStop /> Cancel
+            </button>
+          </div>
+        </div>
+      ) : m.installed ? (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {status.active && (
+            <Badge tone="success" icon={<VscPassFilled />}>
+              Active
+            </Badge>
+          )}
+          <button type="button" className="btn sm" onClick={onVerify} disabled={verifying}>
+            {verifying ? <VscLoading className="spin" /> : <VscShield />} Test
+          </button>
+          <span className="grow" />
+          <button type="button" className="btn sm ghost" aria-label={`Remove ${m.name}`} onClick={async () => (await A.confirmDialog({ title: `Remove ${m.name}?`, message: `Frees ${bytes(m.bytes)}. You can download it again later.`, confirm: 'Remove', danger: true })) && invoke('models.remove', m.id)}>
+            <VscTrash />
+          </button>
+        </div>
+      ) : (
+        <div className="row wrap" style={{ gap: 6 }}>
+          <button type="button" className="btn sm primary" onClick={() => invoke('models.download', m.id)}>
+            <VscDesktopDownload /> Download
+          </button>
+          <button type="button" className="btn sm" onClick={() => invoke('models.import', m.id)} title="Install from a file copied from another PC or USB drive">
+            <VscFolderOpened /> From file…
+          </button>
+        </div>
+      )}
+    </article>
   );
 }

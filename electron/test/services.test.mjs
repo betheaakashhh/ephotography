@@ -298,3 +298,55 @@ test('"Adapt to this PC": lighter installed models are offered as fallbacks, and
   assert.equal(o.adapt, false);
   assert.deepEqual(o.fallbackModels, [], 'switched off: run exactly what was chosen');
 });
+
+test('fine-hair add-on: listed with its role, never used as a background-removal model, sent to the engine only when installed and on', async () => {
+  const dir = path.join(tmp, 'models-addon');
+  fs.mkdirSync(dir, { recursive: true });
+  const registry = J('shared/models.json');
+  const bus = new EventEmitter();
+  const mm = new ModelManager({ dir, registry, engine, bus, log: quietLog });
+  const addOn = registry.matting[0];
+  const fileOf = (m) => path.join(dir, m.file);
+
+  assert.equal(mm.list().find((m) => m.id === addOn.id).role, 'matting');
+  assert.ok(mm.list().filter((m) => m.id !== addOn.id).every((m) => m.role === 'segment'));
+  assert.equal(mm.resolveMatting(), null, 'not downloaded yet');
+
+  // only the add-on is on disk: the app must still cut out in classic mode, not with the add-on
+  fs.writeFileSync(fileOf(addOn), Buffer.alloc(2 * 1024 * 1024));
+  assert.equal(mm.resolve('birefnet-portrait'), null, 'the add-on is not a stand-in for a missing segmentation model');
+  assert.deepEqual(mm.resolveMatting(), { id: addOn.id, path: fileOf(addOn), kind: 'vitmatte' });
+
+  // with a real model installed it is not offered as a lighter fallback either
+  const portrait = registry.models.find((m) => m.id === 'birefnet-portrait');
+  fs.writeFileSync(fileOf(portrait), Buffer.alloc(2 * 1024 * 1024));
+  assert.deepEqual(mm.fallbacks(mm.resolve('birefnet-portrait')).map((m) => m.id), []);
+
+  const A = await makeStack('addon', mm);
+  A.settings.set('ai.model', 'birefnet-portrait');
+  assert.equal(A.settings.get('ai.matting'), true, 'on by default');
+  assert.equal(A.library.processOptions().matte.id, addOn.id);
+  A.settings.set('ai.matting', false);
+  assert.equal(A.library.processOptions().matte, null, 'switched off in Settings');
+  A.settings.set('ai.matting', true);
+  fs.rmSync(fileOf(addOn));
+  assert.equal(A.library.processOptions().matte, null, 'not installed');
+
+  // a model that failed on this PC's graphics card is remembered for the add-on too
+  fs.writeFileSync(fileOf(addOn), Buffer.alloc(2 * 1024 * 1024));
+  assert.equal(mm.blockGpu(fileOf(addOn), 'ran out of memory').id, addOn.id);
+  assert.deepEqual(mm.gpuBlockedPaths(), [fileOf(addOn)]);
+
+  await mm.remove(addOn.id);
+  assert.equal(fs.existsSync(fileOf(addOn)), false, 'remove works for the add-on');
+  assert.ok(fs.existsSync(fileOf(portrait)), 'and leaves the other models alone');
+});
+
+test('the engine knows the matting kind: a broken file is refused with a message, not a crash', async () => {
+  const junk = path.join(tmp, 'junk-matte.onnx');
+  fs.writeFileSync(junk, Buffer.alloc(2 * 1024 * 1024));
+  await assert.rejects(engine.call('models.verify', { path: junk, kind: 'vitmatte' }), /load|model|onnx/i);
+  const info = await engine.call('engine.info');
+  assert.equal(typeof info.hardware.caps.matte, 'boolean', 'the hardware class says whether this PC may use the add-on');
+  assert.ok(await engine.call('engine.ping'), 'the engine is still alive');
+});

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { allModels } from '../../shared/model-roles.js';
 
 export class ModelManager {
   constructor({ dir, registry, engine, bus, fetchImpl, log, settings }) {
@@ -17,17 +18,27 @@ export class ModelManager {
     this.gpuBlocked = readJson(this.gpuFile, {}); // id -> { reason, at }
   }
 
+  /** Every model the registry knows: background-removal networks first, then the optional add-ons (role 'matting'). */
+  all() {
+    return allModels(this.registry);
+  }
+
+  /** One registry entry (either kind) by id. */
+  find(id) {
+    return this.all().find((x) => x.id === id);
+  }
+
   // ---------------------------------------------------- GPU -> CPU memory
   // A model that failed on this PC's GPU (e.g. DirectML "not enough memory" on an
   // integrated GPU) runs on CPU from then on, so it doesn't fail again on every launch.
   gpuBlockedPaths() {
-    return this.registry.models.filter((m) => this.gpuBlocked[m.id]).map((m) => this.file(m));
+    return this.all().filter((m) => this.gpuBlocked[m.id]).map((m) => this.file(m));
   }
 
   /** Called when the engine reports a GPU fallback. Returns the model entry (or null). */
   blockGpu(modelPath, reason) {
     const norm = (p) => path.resolve(p).toLowerCase();
-    const m = this.registry.models.find((x) => norm(this.file(x)) === norm(modelPath));
+    const m = this.all().find((x) => norm(this.file(x)) === norm(modelPath));
     if (!m) return null;
     this.gpuBlocked[m.id] = { reason, at: new Date().toISOString() };
     this._saveGpu();
@@ -63,8 +74,9 @@ export class ModelManager {
     }
   }
 
+  /** Both kinds, each with `role` ('segment' or 'matting'); the app splits them (shared/model-roles.js). */
   list() {
-    return this.registry.models.map((m) => {
+    return this.all().map((m) => {
       const a = this.active.get(m.id);
       const size = this.installed(m);
       return {
@@ -90,6 +102,12 @@ export class ModelManager {
     return any ? { id: any.id, path: this.file(any), kind: any.kind } : null;
   }
 
+  /** {id,path,kind} of the installed fine-hair matting add-on, or null. Never used as a background-removal model. */
+  resolveMatting() {
+    const m = (this.registry.matting || []).find((x) => this.installed(x));
+    return m ? { id: m.id, path: this.file(m), kind: m.kind } : null;
+  }
+
   /**
    * Lighter installed models to try when the chosen one runs out of memory, closest in size first.
    * @param {{id:string}|null} primary the model that resolve() returned
@@ -105,7 +123,7 @@ export class ModelManager {
   }
 
   async download(id) {
-    const m = this.registry.models.find((x) => x.id === id);
+    const m = this.find(id);
     if (!m) throw new Error(`Unknown model ${id}`);
     if (this.active.has(id)) return;
     const ctrl = new AbortController();
@@ -170,7 +188,7 @@ export class ModelManager {
   }
 
   async verify(id) {
-    const m = this.registry.models.find((x) => x.id === id);
+    const m = this.find(id);
     const device = this.settings?.get('ai.device') || 'auto';
     const r = await this.engine.call('models.verify', { path: this.file(m), kind: m.kind, device }, { timeout: 10 * 60 * 1000 });
     this.log?.info?.(`Model ${id} ready on ${r.providers.join(', ')} (warm-up ${r.warmupMs} ms)`);
@@ -179,7 +197,7 @@ export class ModelManager {
 
   /** Offline install: copy a model file the user got from a USB stick / another PC. */
   async importFile(id, src) {
-    const m = this.registry.models.find((x) => x.id === id);
+    const m = this.find(id);
     if (!m) throw new Error(`Unknown model ${id}`);
     const tmp = `${this.file(m)}.import`;
     fs.copyFileSync(src, tmp);
@@ -199,7 +217,7 @@ export class ModelManager {
   }
 
   async remove(id) {
-    const m = this.registry.models.find((x) => x.id === id);
+    const m = this.find(id);
     if (!m) return;
     await this.engine.call('engine.unload').catch(() => {});
     fs.rmSync(this.file(m), { force: true });

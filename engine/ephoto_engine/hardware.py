@@ -4,12 +4,12 @@ Why: a studio PC with 4 or 8 GB of memory must not be asked to run the heaviest 
 gives the *ceiling* for working resolution, mirrored averaging and the hair pass (see ``adaptive.py`` for how a
 photo that still fails is stepped down). The tier never raises anything above what the user chose.
 
-  tier   typical PC                     ceiling (working resolution / mirrored average / hair pass)
-  ----   ----------------------------   ------------------------------------------------------------
-  A      16 GB+ and 4+ cores            Maximum / yes / yes
-  B      12 GB, or 16 GB with 2 cores   Maximum / no  / yes
-  C      6-10 GB                        Balanced / no / yes (opt-in)
-  D      4 GB or less                   Fast / no / no
+  tier   typical PC                     ceiling (working resolution / mirrored average / hair pass / fine-hair matting)
+  ----   ----------------------------   ------------------------------------------------------------------------------
+  A      16 GB+ and 4+ cores            Maximum / yes / yes / yes
+  B      12 GB, or 16 GB with 2 cores   Maximum / no  / yes / yes
+  C      6-10 GB                        Balanced / no / yes (opt-in) / no
+  D      4 GB or less                   Fast / no / no / no
 
 The tier limits are first estimates, not measurements. What is measured: the PC's total memory (from the operating
 system) and the cleanup stage's peak memory per working resolution (``MEMORY_GIB``, with ``bench/real.py --memory``).
@@ -42,13 +42,14 @@ class Tier:
     flip: bool         # mirrored averaging allowed
     hair_pass: bool    # extra hair pass allowed
     budget_s: int      # a photo slower than this (without model loading) lowers the next photos by one step
+    matte: bool = False  # fine-hair matting stage allowed (2.5.0; it also needs Maximum and the optional model)
 
 
 TIERS: Dict[str, Tier] = {
-    "A": Tier("A", "strong", "max", True, True, 90),
-    "B": Tier("B", "good", "max", False, True, 120),
-    "C": Tier("C", "basic", "balanced", False, True, 150),
-    "D": Tier("D", "minimal", "fast", False, False, 180),
+    "A": Tier("A", "strong", "max", True, True, 90, True),
+    "B": Tier("B", "good", "max", False, True, 120, True),
+    "C": Tier("C", "basic", "balanced", False, True, 150, False),
+    "D": Tier("D", "minimal", "fast", False, False, 180, False),
 }
 
 # Peak memory (GiB) of everything except the AI network, per working-resolution preset. Measured with
@@ -169,7 +170,7 @@ def probe() -> Dict[str, object]:
         "gpuProviders": providers,
         "tier": tier.letter,
         "label": tier.label,
-        "caps": {"quality": tier.max_quality, "flip": tier.flip, "hairPass": tier.hair_pass},
+        "caps": {"quality": tier.max_quality, "flip": tier.flip, "hairPass": tier.hair_pass, "matte": tier.matte},
         "budgetSeconds": tier.budget_s,
         "forced": os.environ.get("EPHOTO_TIER", "").strip().upper() in TIERS,
     }
@@ -184,4 +185,5 @@ def describe(info: Dict[str, object]) -> str:
     return (f"This PC: {ram}, {info['cores']} cores, {gpu} -> class {info['tier']} ({info['label']}); "
             f"highest working resolution: {names[caps['quality']]}"  # type: ignore[index]
             f"{'' if caps['flip'] else ', no mirrored averaging'}"  # type: ignore[index]
-            f"{'' if caps['hairPass'] else ', no extra hair pass'}")  # type: ignore[index]
+            f"{'' if caps['hairPass'] else ', no extra hair pass'}"  # type: ignore[index]
+            f"{'' if caps['matte'] else ', no fine-hair matting'}")  # type: ignore[index]

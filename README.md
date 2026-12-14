@@ -28,7 +28,7 @@ It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephoto
 
 | | Web version | Studio desktop app |
 |---|---|---|
-| Background removal | rembg `u2net_human_seg` at 320 px | Choice of BiRefNet Portrait (best hair), BiRefNet Lite, IS-Net, U²-Net or MODNet. Runs on a head-and-shoulders crop at up to 1500 px head height, then guided-filter edge refinement and Blur-Fusion colour decontamination (no halo). Brush touch-up for the last 1 %. |
+| Background removal | rembg `u2net_human_seg` at 320 px | Choice of BiRefNet Portrait (best hair), BiRefNet Lite, IS-Net, U²-Net or MODNet. Runs on a head-and-shoulders crop at up to 1500 px head height, then guided-filter edge refinement and Blur-Fusion colour decontamination (no halo). In Maximum quality an optional ViTMatte add-on (about 100 MB) works out fine hair strands. Brush touch-up for the last 1 %. |
 | Speed | Whole 12–24 MP photo through the network on a server | Face found first, then only the head region is processed. GPU via DirectML on any Windows DX12 GPU. Model stays loaded. Batch overlaps AI and compositing. |
 | Crop | Fixed resize | Face landmarks give crown, chin, eyes and tilt. Auto-straighten. Head size per official spec. Live guides and compliance warnings. |
 | Sizes | Passport only | India passport (ICAO 2025), visa/OCI 2×2 in, PAN, stamp, exam forms, plus Schengen/UK/US/UAE/Canada/China. Custom sizes in Settings. |
@@ -150,10 +150,11 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows install
 2. **Crop first, segment second.** Cut a generous head-and-shoulders region and scale it to the working resolution of the chosen quality. The subject fills the network input, so edges are sharper, and the rest of the work runs on about 2 MP instead of 24 MP. The AI model itself always looks at a 1024 px picture; the quality setting changes how finely the edge is cleaned afterwards.
 3. **Segment** with the chosen ONNX model (BiRefNet Portrait is trained for human hair detail). In Maximum quality, or with **Extra hair pass** turned on, the head is cropped again and shown to the model a second time at larger scale, and the two results are blended smoothly. Maximum also averages the picture with its mirror image.
 4. **Refine.** A colour guided filter snaps the mask to real edges and recovers hair strands. Trimap clamping makes walls fully transparent and clothes fully opaque. Islands are removed and holes filled. Around the head the refinement is gentler (**Keep fine hair**, on by default), so thin loose hairs are not cleaned away as haze.
-5. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
+5. **Fine hair (optional add-on, Maximum quality only).** With the ViTMatte add-on downloaded (**AI Models → Add-ons**) and **Fine-hair matting** on (Settings → Processing, on by default), the cut-out so far becomes a trimap: sure foreground, sure background, and an unknown band around the head and hair. ViTMatte looks at the real pixels of that band and works out the exact opacity of the thin strands the main model cannot see. Its answer replaces the cut-out only inside the unknown band, with a soft edge. It runs only on a plain wall and only on PCs of class A and B; if the add-on is missing, fails or its answer does not agree with the trimap's sure areas, the photo keeps the cut-out from step 4 and the Output log says why.
+6. **Decontaminate colour.** Blur-Fusion foreground estimation removes the old wall colour from semi-transparent hair, so there is no green or purple glow on the new background.
 
 **Adapt to this PC** (Settings → Processing, on by default). The engine measures the PC's memory and cores and puts it in a class from A (strong) to D (minimal). The class caps the working resolution and the extra passes: for example a PC with 8 GB runs Maximum as Balanced. If a photo still runs out of memory it is retried one working-resolution step lower, then with each lighter installed model, and only then with the Classic method; a photo that takes much longer than expected makes the next ones one step lighter (first the mirrored averaging, then the hair pass, then the resolution). Every change is written to **Help → Show Output Log** (`Adapted to this PC: …`) and kept in the photo's result. Turn the setting off to run exactly what you chose. The step a PC was lowered to is remembered until the app restarts.
-6. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
+7. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
 
 Every model in the list is MIT or Apache-2.0 licensed (see [Licence](#licence)). BRIA RMBG is deliberately not included because its licence is non-commercial.
 
@@ -200,6 +201,7 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | Busy backgrounds leave clutter | Install an AI model (**AI Models**). *Classic* only handles plain walls. |
 | Slow on an old PC | Keep **Adapt to this PC** on, use the model that **AI Models** recommends (BiRefNet Lite or MODNet), set **Settings → Working resolution** to Fast, and keep **Preload model** on. |
 | The log says `Adapted to this PC`, or a photo is softer than the resolution I chose | The app lowered the settings because this PC has little memory or the photo ran out of memory. The log line says what was lowered and why. To run exactly what you chose, turn off **Settings → Processing → Adapt to this PC**. A photo that then runs out of memory fails instead of being retried. |
+| Hair looks the same with the add-on downloaded | The add-on runs only in **Maximum** quality, only on PCs of class A and B, only on a plain wall and only with **Fine-hair matting** on. **AI Models → Add-ons** says which of these is missing, and **Help → Show Output Log** has a line `Fine-hair matting skipped: …` when it was tried and not used. |
 | Warning *The background is not a plain wall…* | No AI model was used (none is installed, or none fitted into memory), and the Classic method cannot handle this background. Install a model in **AI Models** (the recommended one for this PC is marked). |
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
@@ -220,6 +222,7 @@ AI models are not part of this repository. The app downloads each one on request
 | IS-Net General | Apache-2.0 | |
 | U²-Net Human | Apache-2.0 | |
 | MODNet Portrait Matting | Apache-2.0 | About 25 MB, the model for basic PCs |
+| ViTMatte Small (fine hair) | Apache-2.0 | Optional add-on, about 100 MB. The model card says Apache-2.0; it was trained on the Distinctions-646 matting dataset, whose own terms are for research use (see below) |
 
 The weights are used under the licence on each model's page. Some of the training datasets behind matting models carry research-only terms of their own. That is a grey area for the models themselves and does not change the licence of this project's code, but read a model's terms before you add it, and take advice before you distribute the app commercially. BRIA RMBG is not included because its weights are non-commercial.
 

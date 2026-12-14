@@ -304,6 +304,7 @@
 .sys-strip svg { width: 20px; height: 20px; color: var(--cyan); flex: 0 0 auto; }
 .sys-strip b { display: block; font-weight: 600; }
 .sys-strip small { color: var(--fg-muted); font-size: var(--fs-xs); }
+.section-title { margin: 0 0 10px; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-muted); }
 .model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .model-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-sidebar); border: 1px solid var(--border); transition: border-color var(--dur-fast); }
 .model-card:hover { border-color: var(--border-strong); }
