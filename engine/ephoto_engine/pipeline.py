@@ -24,7 +24,7 @@ import numpy as np
 from . import adaptive, hardware
 from . import face as facemod
 from . import imageio
-from . import matting
+from . import matte, matting
 from . import runtime
 from .rpc import Cancelled, Context, RpcError
 from .segment import get_segmenter
@@ -304,6 +304,14 @@ def _process_once(p: Dict[str, Any], ctx: Context, plan: "adaptive.Plan", model:
     ctx.progress("refine", 82)
     ctx.check()
 
+    # ---- 4b. fine-hair matting: optional model, Maximum only, falls back to the cut-out above ------------
+    matte_info: Optional[Dict[str, Any]] = None
+    matte_model = p.get("matte") or {}
+    if plan.matte and quality == "max" and wface is not None and used_model != "classic" and _model_ok(matte_model):
+        alpha, matte_info = _fine_hair(work, alpha, wface, matte_model, p, ctx, timings)
+        ctx.progress("refine", 88)
+        ctx.check()
+
     # ---- 5. decontaminate edge colours --------------------------------------
     t = time.perf_counter()
     fg = matting.estimate_foreground(rgb_f, alpha)
@@ -348,12 +356,49 @@ def _process_once(p: Dict[str, Any], ctx: Context, plan: "adaptive.Plan", model:
         "faces": len(faces),
         "warnings": warnings,
         "model": used_model,
-        "plan": {"quality": quality, "hairPass": zoomed, "flip": bool(flip_avg and used_model != "classic")},
+        "plan": {"quality": quality, "hairPass": zoomed, "flip": bool(flip_avg and used_model != "classic"),
+                 "matte": bool(matte_info and matte_info.get("used"))},
         "hairPass": zoomed,
+        "matte": matte_info,
         "workHead": round(wface["chinY"] - wface["crownY"]) if wface is not None else None,
         "providers": providers,
         "timings": {k: round(v * 1000) for k, v in timings.items()},
     }
+
+
+def _fine_hair(work: np.ndarray, alpha: np.ndarray, wface: Dict[str, Any], model: Dict[str, Any], p: Dict[str, Any],
+               ctx: Context, timings: Dict[str, float]):
+    """Run the fine-hair matting stage. Any problem keeps ``alpha`` as it was and says why (the photo is never lost
+    because of this optional stage). Returns (alpha, info for the result)."""
+    key = str(model.get("path"))
+    if adaptive.GOVERNOR.matte_blocked(key):
+        return alpha, {"used": False, "reason": "it ran out of memory earlier in this session"}
+    t = time.perf_counter()
+    try:
+        wall = matting.background_check(work, wface)
+        if wall["checked"] and not wall["plain"]:
+            # said once per session (a batch of photos on one busy wall would repeat it); every photo keeps it in its result
+            _log_once(ctx, "Fine-hair matting skipped: the background is not a plain wall (it is used on plain walls only)", "info")
+            return alpha, {"used": False, "reason": "the background is not a plain wall"}
+        t_load = time.perf_counter()
+        matter = matte.get_matter(model["path"], model.get("kind", "vitmatte"), p.get("device", "auto"), p.get("threads"))
+        timings["modelLoad"] = timings.get("modelLoad", 0.0) + (time.perf_counter() - t_load)
+        out, info = matte.refine_hair(work, alpha, wface, matter)
+        return out, {"used": True, "model": model.get("id"), "providers": matter.providers, **info}
+    except Cancelled:
+        raise
+    except matte.Rejected as exc:
+        ctx.log(f"Fine-hair matting skipped: {exc}", "warn")
+        return alpha, {"used": False, "reason": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        if runtime.is_oom(exc):
+            adaptive.GOVERNOR.block_matte(key)
+            ctx.log("Fine-hair matting ran out of memory and is off until the app restarts", "warn")
+            return alpha, {"used": False, "reason": "out of memory"}
+        ctx.log(f"Fine-hair matting skipped ({exc})", "warn")
+        return alpha, {"used": False, "reason": str(exc)}
+    finally:
+        timings["matte"] = time.perf_counter() - t
 
 
 def refine_mask(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:

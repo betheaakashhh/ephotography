@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkRegistry, engineKinds, KNOWN_LICENSES } from '../../scripts/check-models.mjs';
+import { checkRegistry, engineKinds, engineMatteKinds, KNOWN_LICENSES } from '../../scripts/check-models.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const real = JSON.parse(fs.readFileSync(path.join(root, 'shared', 'models.json'), 'utf8'));
@@ -16,15 +16,33 @@ test('the engine kinds are read from segment.py', () => {
   assert.ok(kinds && ['birefnet', 'isnet', 'u2net', 'modnet'].every((k) => kinds.includes(k)), String(kinds));
 });
 
+test('the matting kinds are read from matte.py, and are not segmentation kinds', () => {
+  const kinds = engineMatteKinds();
+  assert.ok(kinds && kinds.includes('vitmatte'), String(kinds));
+  assert.ok(!engineKinds().includes('vitmatte'), 'a matting model cannot be chosen as the cut-out model');
+});
+
 test('the real models.json has no errors (a missing hash is only a warning here)', () => {
-  const r = checkRegistry(real, { kinds: engineKinds() });
+  const r = checkRegistry(real, { kinds: engineKinds(), matteKinds: engineMatteKinds() });
   assert.deepEqual(r.errors, []);
-  assert.equal(r.rows.length, real.models.length);
+  assert.equal(r.rows.length, real.models.length + real.matting.length);
+});
+
+test('add-ons are checked like models: kind, hash, licence, and ids are unique across both lists', () => {
+  const kinds = ['modnet'];
+  const matteKinds = ['vitmatte'];
+  const withAddOn = (m) => ({ ...reg([good()]), matting: [m] });
+  const addOn = (over = {}) => good({ id: 'a1', kind: 'vitmatte', ...over });
+  assert.deepEqual(checkRegistry(withAddOn(addOn()), { kinds, matteKinds }).errors, []);
+  assert.ok(checkRegistry(withAddOn(addOn({ kind: 'modnet' })), { kinds, matteKinds }).errors.some((e) => /kind/.test(e)), 'a segmentation kind is not a matting kind');
+  assert.ok(checkRegistry(withAddOn(addOn({ id: 'm1' })), { kinds, matteKinds }).errors.some((e) => /duplicate/.test(e)));
+  assert.ok(checkRegistry(withAddOn(addOn({ sha256: null })), { kinds, matteKinds, strict: true }).errors.some((e) => /a1: no sha256/.test(e)), 'strict mode holds add-ons to the same rule');
+  assert.ok(checkRegistry(withAddOn(addOn({ license: '' })), { kinds, matteKinds }).errors.some((e) => /license/.test(e)));
 });
 
 test('every model in models.json has a licence the project has looked at, and is described in the README', () => {
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  for (const m of real.models) {
+  for (const m of [...real.models, ...real.matting]) {
     assert.ok(KNOWN_LICENSES.includes(m.license), `${m.id}: licence ${m.license} is not on the known list`);
     assert.ok(readme.includes(m.name), `${m.id}: add "${m.name}" to the model licences table in README.md`);
   }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "AI background-removal models. All are permissively licensed (MIT / Apache-2.0) and run 100% offline once downloaded. Pin sha256 values with scripts/pin-model-hashes.mjs before publishing a release. BRIA RMBG models are intentionally excluded (non-commercial licence).",
+  "notes": "AI background-removal models. All are permissively licensed (MIT / Apache-2.0) and run 100% offline once downloaded. Pin sha256 values with scripts/pin-model-hashes.mjs before publishing a release. The matting list holds optional add-ons that refine the hair edge; they are never offered as the background-removal model. BRIA RMBG models are intentionally excluded (non-commercial licence).",
   "default": "birefnet-portrait",
   "models": [
     {
@@ -62,6 +62,20 @@
       "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
       "license": "Apache-2.0",
       "description": "Tiny portrait matting network (25 MB). Real-time on CPU. Best for plain studio backgrounds and very old PCs."
+    }
+  ],
+  "matting": [
+    {
+      "id": "vitmatte-small",
+      "name": "ViTMatte Small (fine hair)",
+      "tier": "Add-on",
+      "kind": "vitmatte",
+      "file": "vitmatte-small.onnx",
+      "url": "https://huggingface.co/Xenova/vitmatte-small-distinctions-646/resolve/main/onnx/model.onnx",
+      "sizeMB": 99,
+      "sha256": "a1cf48234c369faa3ea1711981d961fe1ec71f51e593f9d6553aa5a0e7d557e3",
+      "license": "Apache-2.0",
+      "description": "Optional add-on for Maximum quality. It looks at the real pixels around the head and works out the exact opacity of the fine hair that the main model misses. It is used only in Maximum quality, on PCs with enough memory; where it cannot run, the photo is cut out without it."
     }
   ]
 }

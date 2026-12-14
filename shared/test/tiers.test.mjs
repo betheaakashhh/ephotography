@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TIER_LABEL, TIER_MODEL, describeHardware, recommendedModel } from '../tiers.js';
+import { TIER_LABEL, TIER_MODEL, addOnStatus, describeHardware, recommendedModel } from '../tiers.js';
+import { allModels, isMatting, splitModels } from '../model-roles.js';
 import { SETTINGS_SCHEMA } from '../settings-schema.js';
 
 const registry = JSON.parse(readFileSync(new URL('../models.json', import.meta.url), 'utf8'));
@@ -40,4 +41,36 @@ test('"Adapt to this PC" is a switch that is on by default', () => {
   assert.equal(s.default, true);
   assert.equal(s.category, 'Processing');
   assert.match(s.description, /Output Log/);
+});
+
+test('the fine-hair add-on card says where it stands', () => {
+  const hw = (tier, matte) => ({ tier, caps: { matte } });
+  assert.deepEqual(addOnStatus({ installed: false, enabled: true, hw: hw('A', true) }), { active: false, canEnable: false, text: addOnStatus({ installed: false, enabled: false }).text });
+  assert.match(addOnStatus({ installed: false, enabled: true }).text, /Not downloaded/);
+  const off = addOnStatus({ installed: true, enabled: false, hw: hw('A', true) });
+  assert.equal(off.canEnable, true);
+  assert.equal(off.active, false);
+  const weak = addOnStatus({ installed: true, enabled: true, hw: hw('C', false) });
+  assert.equal(weak.active, false);
+  assert.match(weak.text, /class C.*class A and B/);
+  const on = addOnStatus({ installed: true, enabled: true, hw: hw('B', true) });
+  assert.equal(on.active, true);
+  assert.equal(addOnStatus({ installed: true, enabled: true, hw: null }).active, true, 'no probe yet: assume it can run');
+});
+
+test('"Fine-hair matting" is a switch that is on by default and the registry keeps add-ons apart from models', () => {
+  const s = SETTINGS_SCHEMA.find((x) => x.key === 'ai.matting');
+  assert.ok(s, 'setting exists');
+  assert.equal(s.type, 'boolean');
+  assert.equal(s.default, true);
+  const all = allModels(registry);
+  assert.equal(all.length, registry.models.length + registry.matting.length);
+  const { segment, matting } = splitModels(all);
+  assert.deepEqual(segment.map((m) => m.id), registry.models.map((m) => m.id));
+  assert.deepEqual(matting.map((m) => m.id), registry.matting.map((m) => m.id));
+  assert.ok(matting.every(isMatting) && !segment.some(isMatting));
+  assert.deepEqual(splitModels(undefined), { segment: [], matting: [] });
+  assert.equal(splitModels([{ id: 'x' }]).segment.length, 1, 'no role means a segmentation model');
+  assert.ok(!registry.models.some((m) => registry.matting.some((x) => x.id === m.id)), 'ids are unique across both lists');
+  assert.ok(!Object.values(TIER_MODEL).some((id) => registry.matting.some((x) => x.id === id)), 'no PC class is told to use an add-on as its model');
 });

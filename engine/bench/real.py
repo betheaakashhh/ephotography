@@ -9,11 +9,13 @@ Judge the hair on the sheets at 100% zoom; use the numbers to decide what a PC c
   cd engine
   .venv\\Scripts\\python -m bench.real --photos D:\\samples --model "%APPDATA%\\ePhotography Studio\\models\\BiRefNet-portrait-epoch_150.onnx"
   .venv\\Scripts\\python -m bench.real --photos D:\\samples --model ... --variants fast,balanced,max --limit 20
+  .venv\\Scripts\\python -m bench.real --photos D:\\samples --model ... --matte-model "%APPDATA%\\ePhotography Studio\\models\\vitmatte-small.onnx" --variants max,max+matting
   .venv\\Scripts\\python -m bench.real --memory        # memory of the cleanup stage, no photos or model needed
   .venv\\Scripts\\python -m bench.real --selftest      # the whole flow on 2 drawn photos with a stand-in network
 
 Settings (--variants, comma separated): fast, balanced, balanced-nokeep (Keep fine hair off), balanced+hair
-(extra hair pass), max (hair pass and mirrored averaging). Default: all of them.
+(extra hair pass), max (hair pass and mirrored averaging), max+matting (max, then the fine-hair matting add-on:
+needs --matte-model). Default: all of them, max+matting only when --matte-model is given.
 
 Measurements, per photo and setting (all from the finished mask, no truth needed):
   faint hair  - how much faint opacity (0.02-0.5) there is around the head, per head area: more = more strands kept
@@ -47,6 +49,7 @@ VARIANTS: Dict[str, Dict[str, Any]] = {
     "balanced-nokeep": {"quality": "balanced", "refine": {"hairKeep": False}},
     "balanced+hair": {"quality": "balanced", "hairPass": True},
     "max": {"quality": "max"},
+    "max+matting": {"quality": "max", "matting": True},  # "matting" is this tool's own key, see worker()
 }
 
 
@@ -87,6 +90,26 @@ class _FakeSeg:
         return cv2.GaussianBlur(a, (0, 0), 2.0)
 
 
+class _FakeMatter:
+    """Stand-in matting network: follows the trimap and gives a drawn scene's true opacity in the unknown band."""
+
+    providers = ["FakeExecutionProvider"]
+
+    def __init__(self, params: Dict[str, Any]):
+        from bench import synth
+
+        self.scene = synth.make_scene(params["head"], params["seed"], params["bg"]) if "seed" in params else None
+
+    def predict(self, rgb: np.ndarray, trimap: np.ndarray) -> np.ndarray:
+        from ephoto_engine import matte
+
+        unknown = 0.5
+        if self.scene is not None:
+            x0, y0, x1, y1 = matte.crop_box(_face_for_pipeline(self.scene.face), self.scene.alpha.shape)
+            unknown = cv2.resize(self.scene.alpha[y0:y1, x0:x1], (trimap.shape[1], trimap.shape[0]), interpolation=cv2.INTER_AREA)
+        return np.where(trimap == 255, 1.0, np.where(trimap == 0, 0.0, unknown)).astype(np.float32)
+
+
 def _face_for_pipeline(f: Dict[str, Any]) -> Dict[str, Any]:
     return {**f, "score": 0.99, "roll": 0.0, "detector": "fake", "crownSource": "estimate",
             "landmarks": {"rightEye": (f["cx"] - 40, f["eyeY"]), "leftEye": (f["cx"] + 40, f["eyeY"]),
@@ -122,12 +145,15 @@ def measure(mask_path: str, face: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 def worker(args: argparse.Namespace) -> int:
     """One setting, all photos, in this fresh process: so the peak memory belongs to that setting alone."""
     sys.path.insert(0, ENGINE_DIR)
-    from ephoto_engine import hardware, pipeline
+    from ephoto_engine import hardware, matte, pipeline
 
     photos = json.load(open(args.photos_json, encoding="utf-8"))
     params = dict(VARIANTS[args.variant], framing="portrait", device=args.device)
+    use_matting = bool(params.pop("matting", False))  # only the fine-hair setting asks for the add-on
     if args.model and args.model != "fake":
         params["model"] = {"id": os.path.basename(args.model), "path": args.model, "kind": args.kind}
+    if use_matting and args.matte_model and args.matte_model != "fake":
+        params["matte"] = {"id": os.path.basename(args.matte_model), "path": args.matte_model, "kind": "vitmatte"}
     out_f = open(args.result_jsonl, "a", encoding="utf-8")
     ctx = mock.Mock()
     ctx.progress = lambda *a, **k: None
@@ -143,13 +169,16 @@ def worker(args: argparse.Namespace) -> int:
                 side = json.load(open(src + ".fake.json", encoding="utf-8"))
                 seg = _FakeSeg(side)
                 call["model"] = {"id": "fake", "path": src, "kind": "birefnet"}  # path must exist: the photo itself
+                if use_matting:
+                    call["matte"] = {"id": "fake-matte", "path": src, "kind": "vitmatte"}
                 with mock.patch.object(pipeline.facemod, "detect_faces", return_value=[_face_for_pipeline(side["face"])]), \
-                        mock.patch.object(pipeline, "get_segmenter", return_value=seg):
+                        mock.patch.object(pipeline, "get_segmenter", return_value=seg), \
+                        mock.patch.object(matte, "get_matter", return_value=_FakeMatter(side)):
                     res = pipeline.process_photo(call, ctx)
             else:
                 res = pipeline.process_photo(call, ctx)
             rec.update(ok=True, seconds=round(time.perf_counter() - t, 2), model=res["model"], plan=res.get("plan"),
-                       faces=res["faces"], hairPass=res["hairPass"], warnings=[w["code"] for w in res["warnings"]],
+                       matte=res.get("matte"), faces=res["faces"], hairPass=res["hairPass"], warnings=[w["code"] for w in res["warnings"]],
                        timings=res["timings"], **measure(res["paths"]["mask"], res.get("face")))
         except Exception as exc:  # noqa: BLE001
             rec.update(ok=False, seconds=round(time.perf_counter() - t, 2), error=f"{type(exc).__name__}: {exc}")
@@ -170,7 +199,8 @@ def list_photos(folder: str, limit: int) -> List[str]:
     return files[:limit] if limit else files
 
 
-def run_variants(photos: List[str], variants: List[str], model: str, kind: str, device: str, out: str) -> List[Dict[str, Any]]:
+def run_variants(photos: List[str], variants: List[str], model: str, kind: str, device: str, out: str,
+                 matte_model: str = "") -> List[Dict[str, Any]]:
     os.makedirs(out, exist_ok=True)
     pj = os.path.join(out, "photos.json")
     json.dump(photos, open(pj, "w", encoding="utf-8"))
@@ -182,6 +212,8 @@ def run_variants(photos: List[str], variants: List[str], model: str, kind: str, 
         print(f"== {v}: {len(photos)} photo(s)", flush=True)
         cmd = [sys.executable, "-m", "bench.real", "--worker", "--variant", v, "--photos-json", pj, "--out", out,
                "--result-jsonl", jl, "--model", model, "--kind", kind, "--device", device]
+        if matte_model:
+            cmd += ["--matte-model", matte_model]
         r = subprocess.run(cmd, cwd=ENGINE_DIR)
         if r.returncode != 0:
             print(f"   worker for {v} stopped with code {r.returncode} (out of memory?) - results so far are kept", flush=True)
@@ -207,17 +239,24 @@ def summarize(records: List[Dict[str, Any]], variants: List[str]) -> str:
     return "\n".join(rows)
 
 
+def _matte_text(m: Optional[Dict[str, Any]]) -> str:
+    """'used', 'skipped: <why>' or '' for a setting that does not use the fine-hair add-on."""
+    if not m:
+        return ""
+    return "used" if m.get("used") else f"skipped: {m.get('reason')}"
+
+
 def write_reports(records: List[Dict[str, Any]], variants: List[str], photos: List[str], out: str) -> None:
     photo_names = [os.path.basename(p) for p in photos]
     with open(os.path.join(out, "report.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["photo", "setting", "ok", "seconds", "model", "quality", "hairPass", "flip", "faintHair", "edgeBand", "haze", "warnings", "error"])
+        w.writerow(["photo", "setting", "ok", "seconds", "model", "quality", "hairPass", "flip", "fineHairMatting", "faintHair", "edgeBand", "haze", "warnings", "error"])
         for r in records:
             if "photo" not in r:
                 continue
             plan = r.get("plan") or {}
             w.writerow([r["photo"], r["variant"], r.get("ok"), r.get("seconds"), r.get("model"), plan.get("quality"),
-                        r.get("hairPass"), plan.get("flip"), r.get("faintHair"), r.get("edgeBand"), r.get("haze"),
+                        r.get("hairPass"), plan.get("flip"), _matte_text(r.get("matte")), r.get("faintHair"), r.get("edgeBand"), r.get("haze"),
                         ";".join(r.get("warnings") or []), r.get("error", "")])
     lines = ["# Real-photo check", "", f"{len(photos)} photo(s), settings: {', '.join(variants)}.", "",
              "## Time and memory", "", summarize(records, variants), "",
@@ -236,6 +275,13 @@ def write_reports(records: List[Dict[str, Any]], variants: List[str], photos: Li
             else:
                 cells.append(f"{r.get('faintHair')} / {r.get('edgeBand')} / {r.get('haze')}")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    fine = [r for r in records if r.get("variant") == "max+matting" and "photo" in r]
+    if fine:
+        lines += ["", "## Fine-hair matting (max+matting)", "", "| photo | result |", "|---|---|"]
+        for r in fine:
+            lines.append(f"| {r['photo']} | {_matte_text(r.get('matte')) if r.get('ok') else 'FAILED'} |")
+        lines += ["", "*skipped* means the add-on was not used for that photo and the cut-out is the same as in `max`; the reason says why "
+                  "(for example a background that is not a plain wall, or an answer that did not agree with the trimap)."]
     lines += ["", "More faint hair with the same haze means more strands were kept. A setting that keeps more hair "
               "but has more haze may be adding a grey fringe: check the sheet on white. Open `sheet-<photo>.jpg`: "
               "the hair zone at full size (scaled down only above 900 px), top row on white, bottom row on grey, "
@@ -316,13 +362,17 @@ def selftest() -> int:
         json.dump({"head": 220, "seed": seed, "bg": bg, "face": {k: v for k, v in sc.face.items()}}, open(p + ".fake.json", "w", encoding="utf-8"))
         photos.append(p)
     out = os.path.join(tmp, "out")
-    variants = ["fast", "balanced-nokeep", "max"]
-    recs = run_variants(photos, variants, "fake", "birefnet", "cpu", out)
+    variants = ["fast", "balanced-nokeep", "max", "max+matting"]
+    recs = run_variants(photos, variants, "fake", "birefnet", "cpu", out, "fake")
     ok = [r for r in recs if r.get("ok")]
+    # the plain scene must have used the add-on, the busy one must have said why not
+    fine = {r["photo"]: r.get("matte") for r in recs if r.get("variant") == "max+matting" and r.get("ok")}
+    print("fine-hair matting:", {k: (v or {}).get("used", (v or {}).get("reason")) for k, v in fine.items()})
+    matting_ok = any((v or {}).get("used") for v in fine.values()) and all(r.get("matte") is None for r in recs if r.get("variant") == "max" and r.get("ok"))
     write_reports(recs, variants, photos, out)
     sheets = [contact_sheet(os.path.basename(p), recs, variants, out) for p in photos]
     print(summarize(recs, variants))
-    good = len(ok) == len(photos) * len(variants) and all(sheets) and os.path.exists(os.path.join(out, "report.md"))
+    good = len(ok) == len(photos) * len(variants) and all(sheets) and matting_ok and os.path.exists(os.path.join(out, "report.md"))
     print("selftest:", "ok" if good else "FAILED", "-", out)
     return 0 if good else 1
 
@@ -332,6 +382,7 @@ def main() -> int:
     ap.add_argument("--photos", help="folder with your photos")
     ap.add_argument("--model", help="path to the ONNX model file")
     ap.add_argument("--kind", default="birefnet", choices=["birefnet", "isnet", "u2net", "modnet"])
+    ap.add_argument("--matte-model", help="path to the fine-hair add-on (vitmatte-small.onnx) for the max+matting setting")
     ap.add_argument("--device", default="auto", choices=["auto", "gpu", "cpu"])
     ap.add_argument("--variants", default=",".join(VARIANTS))
     ap.add_argument("--limit", type=int, default=0, help="only the first N photos")
@@ -355,14 +406,18 @@ def main() -> int:
         ap.error("--photos needs a folder with photos (or use --memory / --selftest)")
     if not args.model or not os.path.exists(args.model):
         ap.error("--model needs the path to a model file, e.g. BiRefNet-portrait-epoch_150.onnx")
+    if args.matte_model and not os.path.exists(args.matte_model):
+        ap.error("--matte-model does not exist; download the add-on in AI Models first")
     variants = [v.strip() for v in args.variants.split(",") if v.strip()]
     bad = [v for v in variants if v not in VARIANTS]
     if bad:
         ap.error(f"unknown setting {bad}; choose from {', '.join(VARIANTS)}")
+    if "max+matting" in variants and not args.matte_model:
+        variants.remove("max+matting") if args.variants == ap.get_default("variants") else ap.error("max+matting needs --matte-model")
     photos = list_photos(args.photos, args.limit)
     if not photos:
         ap.error("no photos found in that folder")
-    recs = run_variants(photos, variants, args.model, args.kind, args.device, out)
+    recs = run_variants(photos, variants, args.model, args.kind, args.device, out, args.matte_model or "")
     write_reports(recs, variants, photos, out)
     for p in photos:
         contact_sheet(os.path.basename(p), recs, variants, out)

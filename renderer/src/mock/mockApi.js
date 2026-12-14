@@ -7,6 +7,7 @@
 import { normalizeDevelop } from '../../../shared/develop.js';
 import { layoutSheet } from '../../../shared/layout.js';
 import modelsFile from '../../../shared/models.json';
+import { allModels } from '../../../shared/model-roles.js';
 import papersFile from '../../../shared/papers.json';
 import { defaultSettings } from '../../../shared/settings-schema.js';
 import specsFile from '../../../shared/specs.json';
@@ -98,7 +99,7 @@ export function createMockApi() {
   const logs = [];
   let paused = false;
   let pumping = false;
-  const models = modelsFile.models.map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0, gpuBlocked: injected.gpuBlocked && m.id === 'birefnet-portrait' ? 'the graphics card ran out of memory' : null }));
+  const models = allModels(modelsFile).map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0, gpuBlocked: injected.gpuBlocked && m.id === 'birefnet-portrait' ? 'the graphics card ran out of memory' : null }));
   const sync = { provider: 'folder', configured: true, syncing: false, lastSync: now() - 1000 * 60 * 12, error: null, pending: 2, remote: 'Google Drive/ephotography' };
   settings['cloud.provider'] = 'folder';
   settings['cloud.folderPath'] = 'G:\\My Drive';

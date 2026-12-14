@@ -1,0 +1,303 @@
+{
+  "model": "vitmatte-small.onnx",
+  "onnxruntime": "1.24.4",
+  "results": [
+    {
+      "provider": "CPUExecutionProvider",
+      "session_create_s": 1.41,
+      "input_used": {
+        "name": "pixel_values",
+        "shape": [
+          1,
+          4,
+          1024,
+          1024
+        ],
+        "dtype": "float32"
+      },
+      "inputs": [
+        {
+          "name": "pixel_values",
+          "type": "tensor(float)",
+          "shape": [
+            "batch_size",
+            "num_channels",
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "alphas",
+          "type": "tensor(float)",
+          "shape": [
+            "batch_size",
+            "num_channels",
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "first_run_s": 9.97,
+      "median_run_s": 7.06,
+      "peak_memory_mb_over_start": 1341,
+      "active_providers": [
+        "CPUExecutionProvider"
+      ],
+      "operators": {
+        "MatMul": {
+          "nodes": 60,
+          "ms_per_run": 2415.4,
+          "providers": {
+            "CPUExecutionProvider": 2415.4
+          }
+        },
+        "Conv": {
+          "nodes": 22,
+          "ms_per_run": 1689.1,
+          "providers": {
+            "CPUExecutionProvider": 1689.1
+          }
+        },
+        "Add": {
+          "nodes": 166,
+          "ms_per_run": 1211.2,
+          "providers": {
+            "CPUExecutionProvider": 1211.2
+          }
+        },
+        "FusedMatMul": {
+          "nodes": 12,
+          "ms_per_run": 662.6,
+          "providers": {
+            "CPUExecutionProvider": 662.6
+          }
+        },
+        "Resize": {
+          "nodes": 10,
+          "ms_per_run": 596.7,
+          "providers": {
+            "CPUExecutionProvider": 596.7
+          }
+        },
+        "Softmax": {
+          "nodes": 12,
+          "ms_per_run": 410.0,
+          "providers": {
+            "CPUExecutionProvider": 410.0
+          }
+        },
+        "Einsum": {
+          "nodes": 24,
+          "ms_per_run": 135.2,
+          "providers": {
+            "CPUExecutionProvider": 135.2
+          }
+        },
+        "Transpose": {
+          "nodes": 65,
+          "ms_per_run": 133.4,
+          "providers": {
+            "CPUExecutionProvider": 133.4
+          }
+        },
+        "Gelu": {
+          "nodes": 20,
+          "ms_per_run": 105.8,
+          "providers": {
+            "CPUExecutionProvider": 105.8
+          }
+        },
+        "ReorderOutput": {
+          "nodes": 16,
+          "ms_per_run": 99.6,
+          "providers": {
+            "CPUExecutionProvider": 99.6
+          }
+        },
+        "Concat": {
+          "nodes": 162,
+          "ms_per_run": 75.5,
+          "providers": {
+            "CPUExecutionProvider": 75.5
+          }
+        },
+        "ReorderInput": {
+          "nodes": 14,
+          "ms_per_run": 72.9,
+          "providers": {
+            "CPUExecutionProvider": 72.9
+          }
+        },
+        "ReduceMean": {
+          "nodes": 25,
+          "ms_per_run": 70.9,
+          "providers": {
+            "CPUExecutionProvider": 70.9
+          }
+        },
+        "Upsample": {
+          "nodes": 3,
+          "ms_per_run": 66.4,
+          "providers": {
+            "CPUExecutionProvider": 66.4
+          }
+        },
+        "LayerNormalization": {
+          "nodes": 23,
+          "ms_per_run": 62.8,
+          "providers": {
+            "CPUExecutionProvider": 62.8
+          }
+        },
+        "Pow": {
+          "nodes": 12,
+          "ms_per_run": 45.6,
+          "providers": {
+            "CPUExecutionProvider": 45.6
+          }
+        },
+        "Split": {
+          "nodes": 12,
+          "ms_per_run": 37.8,
+          "providers": {
+            "CPUExecutionProvider": 37.8
+          }
+        },
+        "Mul": {
+          "nodes": 136,
+          "ms_per_run": 29.9,
+          "providers": {
+            "CPUExecutionProvider": 29.9
+          }
+        },
+        "Slice": {
+          "nodes": 24,
+          "ms_per_run": 16.5,
+          "providers": {
+            "CPUExecutionProvider": 16.5
+          }
+        },
+        "Pad": {
+          "nodes": 8,
+          "ms_per_run": 12.1,
+          "providers": {
+            "CPUExecutionProvider": 12.1
+          }
+        },
+        "Sub": {
+          "nodes": 85,
+          "ms_per_run": 11.5,
+          "providers": {
+            "CPUExecutionProvider": 11.5
+          }
+        },
+        "Sqrt": {
+          "nodes": 12,
+          "ms_per_run": 10.6,
+          "providers": {
+            "CPUExecutionProvider": 10.6
+          }
+        },
+        "Div": {
+          "nodes": 76,
+          "ms_per_run": 9.6,
+          "providers": {
+            "CPUExecutionProvider": 9.6
+          }
+        },
+        "Unsqueeze": {
+          "nodes": 254,
+          "ms_per_run": 4.6,
+          "providers": {
+            "CPUExecutionProvider": 4.6
+          }
+        },
+        "Reshape": {
+          "nodes": 140,
+          "ms_per_run": 4.5,
+          "providers": {
+            "CPUExecutionProvider": 4.5
+          }
+        },
+        "Gather": {
+          "nodes": 127,
+          "ms_per_run": 3.8,
+          "providers": {
+            "CPUExecutionProvider": 3.8
+          }
+        },
+        "Cast": {
+          "nodes": 120,
+          "ms_per_run": 2.5,
+          "providers": {
+            "CPUExecutionProvider": 2.5
+          }
+        },
+        "SimplifiedLayerNormalization": {
+          "nodes": 1,
+          "ms_per_run": 2.2,
+          "providers": {
+            "CPUExecutionProvider": 2.2
+          }
+        },
+        "Squeeze": {
+          "nodes": 36,
+          "ms_per_run": 1.2,
+          "providers": {
+            "CPUExecutionProvider": 1.2
+          }
+        },
+        "Shape": {
+          "nodes": 41,
+          "ms_per_run": 1.0,
+          "providers": {
+            "CPUExecutionProvider": 1.0
+          }
+        },
+        "Mod": {
+          "nodes": 32,
+          "ms_per_run": 0.6,
+          "providers": {
+            "CPUExecutionProvider": 0.6
+          }
+        },
+        "Range": {
+          "nodes": 24,
+          "ms_per_run": 0.5,
+          "providers": {
+            "CPUExecutionProvider": 0.5
+          }
+        }
+      },
+      "share_of_time_on_cpu": 100,
+      "watch": {
+        "Gather": {
+          "nodes": 127,
+          "ms_per_run": 3.8,
+          "providers": {
+            "CPUExecutionProvider": 3.8
+          },
+          "why": "indexing; long Gather chains are another way deformable convolutions are expanded"
+        },
+        "Einsum": {
+          "nodes": 24,
+          "ms_per_run": 135.2,
+          "providers": {
+            "CPUExecutionProvider": 135.2
+          },
+          "why": "may fall back to the CPU on some providers"
+        },
+        "LayerNormalization": {
+          "nodes": 23,
+          "ms_per_run": 62.8,
+          "providers": {
+            "CPUExecutionProvider": 62.8
+          },
+          "why": "attention models (Swin / DINO backbones)"
+        }
+      }
+    }
+  ]
+}

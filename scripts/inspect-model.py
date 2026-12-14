@@ -1,9 +1,10 @@
 #!/usr/bin/env python
-"""Look inside an ONNX segmentation model: shapes, which operators it uses, how long each takes on the CPU
+"""Look inside an ONNX model (a segmentation model, or the fine-hair matting add-on): shapes, which operators it uses, how long each takes on the CPU
 and on the GPU provider, and how much memory the process needs. Needs only onnxruntime (and psutil if present).
 
     engine\\.venv\\Scripts\\python scripts\\inspect-model.py "C:\\Users\\<you>\\AppData\\Roaming\\ePhotography Studio\\models\\<model>.onnx"
     engine\\.venv\\Scripts\\python scripts\\inspect-model.py MODEL.onnx --size 1024 --providers cpu,dml --runs 3 --json report.json
+    engine\\.venv\\Scripts\\python scripts\\inspect-model.py vitmatte-small.onnx --channels 4 --size 1024     (matting add-on: picture + trimap)
 
 It answers: does this export contain operators that expand into huge tensors (GridSample, Gather chains), and does
 the GPU provider really run them on the GPU or hand them back to the CPU? It cannot read graphics memory;
@@ -82,14 +83,14 @@ def describe_io(sess):
     return [one(i) for i in sess.get_inputs()], [one(o) for o in sess.get_outputs()]
 
 
-def make_input(sess, size):
+def make_input(sess, size, channels=3):
     i = sess.get_inputs()[0]
     shape = []
     for k, d in enumerate(i.shape):
         if isinstance(d, int) and d > 0:
             shape.append(d)
         else:  # dynamic: batch 1, channels 3, picture sides = --size
-            shape.append(1 if k == 0 else 3 if k == 1 else size)
+            shape.append(1 if k == 0 else channels if k == 1 else size)
     rng = np.random.default_rng(0)
     return i.name, rng.random(shape, dtype=np.float32).astype(DTYPES.get(i.type, np.float32)), shape
 
@@ -114,7 +115,7 @@ def parse_profile(path, runs_total):
     return out
 
 
-def inspect(model, provider_key, size, runs):
+def inspect(model, provider_key, size, runs, channels=3):
     wanted = PROVIDER_NAMES[provider_key]
     res = {"provider": wanted}
     if wanted not in ort.get_available_providers():
@@ -132,7 +133,7 @@ def inspect(model, provider_key, size, runs):
             sess = ort.InferenceSession(model, so, providers=provs)
             res["session_create_s"] = round(time.perf_counter() - t0, 2)
             inputs, outputs = describe_io(sess)
-            name, x, shape = make_input(sess, size)
+            name, x, shape = make_input(sess, size, channels)
             res["input_used"] = {"name": name, "shape": shape, "dtype": str(x.dtype)}
             times = []
             for _ in range(runs + 1):  # the first run warms up
@@ -193,12 +194,13 @@ def main():
     ap.add_argument("model")
     ap.add_argument("--size", type=int, default=1024, help="picture side for models with a flexible input (default 1024)")
     ap.add_argument("--providers", default="cpu,dml", help="comma separated: cpu, dml, cuda, coreml")
+    ap.add_argument("--channels", type=int, default=3, help="input channels for models with a flexible channel count (3 for segmentation, 4 for the fine-hair matting add-on)")
     ap.add_argument("--runs", type=int, default=2, help="timed runs after one warm-up run (default 2)")
     ap.add_argument("--json", default="", help="also write the numbers to this file (send it along when asking for help)")
     a = ap.parse_args()
     if not os.path.isfile(a.model):
         sys.exit(f"File not found: {a.model}")
-    results = [inspect(a.model, p.strip(), a.size, a.runs) for p in a.providers.split(",") if p.strip() in PROVIDER_NAMES]
+    results = [inspect(a.model, p.strip(), a.size, a.runs, a.channels) for p in a.providers.split(",") if p.strip() in PROVIDER_NAMES]
     report(a.model, results)
     if a.json:
         with open(a.json, "w") as f:

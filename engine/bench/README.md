@@ -61,7 +61,7 @@ cd engine
 .venv\Scripts\python -m bench.real --selftest      # the whole flow on two drawn photos
 ```
 
-Settings: `fast`, `balanced`, `balanced-nokeep` (Keep fine hair off), `balanced+hair`, `max`. Results go to `bench/results/real-<time>/`: `report.md`, `report.csv`, `sheet-<photo>.jpg`. Your photos are only read; nothing leaves the PC.
+Settings: `fast`, `balanced`, `balanced-nokeep` (Keep fine hair off), `balanced+hair`, `max`, and `max+matting` (Maximum, then the fine-hair add-on; needs `--matte-model`, e.g. `--matte-model "%APPDATA%\ePhotography Studio\models\vitmatte-small.onnx"`). The report lists for every photo whether the add-on was used or why it was skipped, and the sheet puts `max` and `max+matting` side by side: compare the strands at the hair edge, on white and on grey, and check that no grey fringe appeared. Results go to `bench/results/real-<time>/`: `report.md`, `report.csv`, `sheet-<photo>.jpg`. Your photos are only read; nothing leaves the PC.
 
 How to read it: *faint hair* is the amount of faint opacity around the head (more = more strands kept), *edge band* the share of half-transparent pixels in the head crop, *haze* the mean opacity along the top and sides of the picture, which should be near zero. More faint hair at the same haze means strands were kept; more faint hair with more haze can be a grey fringe, so look at the sheet on white. The numbers choose between settings on the same photos. They do not say a result is right: look at the sheets.
 

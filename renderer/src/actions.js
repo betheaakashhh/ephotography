@@ -1,7 +1,14 @@
 // App actions: everything that talks to the main process lives here, so
 // components stay presentational.
+import { splitModels } from '../../shared/model-roles.js';
 import { invoke, on } from './api.js';
 import { getState, setOverlay, setState, setUi } from './store.js';
+
+/** The main process sends every model in one list; the app keeps the background-removal models and the add-ons apart. */
+function modelState(list) {
+  const { segment, matting } = splitModels(list);
+  return { models: segment, matting };
+}
 
 let toastSeq = 0;
 
@@ -26,7 +33,7 @@ export async function boot() {
       batch: b.batch,
       sync: b.sync,
       engine: b.engine,
-      models: b.models,
+      ...modelState(b.models),
       update: b.update || null,
       logs: b.logs || [],
       ...photoState(photos),
@@ -126,7 +133,7 @@ function wireEvents() {
     setState({ batch });
     refreshJobs();
   });
-  on('models:update', (models) => setState({ models }));
+  on('models:update', (list) => setState(modelState(list)));
   on('sync:update', (sync) => setState({ sync }));
   on('engine:state', (engine) => setState({ engine: { ...getState().engine, ...engine, info: engine.info || getState().engine.info } }));
   on('log', (entry) => setState({ logs: [...getState().logs.slice(-999), entry] }));

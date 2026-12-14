@@ -33,7 +33,8 @@ let state = {
   stats: {},
   batch: { queued: 0, running: 0, failed: 0, paused: false, current: null, progress: 0 },
   jobs: [],
-  models: [],
+  models: [], // background-removal models
+  matting: [], // optional add-ons (fine-hair matting), see shared/model-roles.js
   sync: { provider: 'none', configured: false, syncing: false, pending: 0 },
   engine: { state: 'starting', info: null },
   update: null, // updater status from the main process (see electron/services/updater.js)

@@ -411,8 +411,11 @@ export class Library {
   processOptions() {
     const model = this.models.resolve(this.settings.get('ai.model'));
     const adapt = !!this.settings.get('ai.autoTune');
+    // the fine-hair add-on: sent only when it is installed and the setting is on; the engine uses it in Maximum quality
+    const matte = this.settings.get('ai.matting') ? this.models.resolveMatting() : null;
     return {
       model,
+      matte,
       // "Adapt to this PC": the engine caps the settings to the PC, retries a photo that runs out of memory one
       // step lighter and, if needed, with these lighter installed models (engine/ephoto_engine/adaptive.py)
       adapt,
@@ -449,7 +452,9 @@ export class Library {
           { h: r.original_hash, id, m: modelId },
         );
         const twinRes = twin && parseJson(twin.result_json);
-        if (twinRes && twinRes.quality === opts.quality && fs.existsSync(this.paths.photoFile(twin.id, 'cutout.png'))) {
+        // a photo cut out with the fine-hair add-on is not the same result as one without it
+        const sameMatte = (twinRes?.matteAsked || null) === (opts.matte?.id || null);
+        if (twinRes && twinRes.quality === opts.quality && sameMatte && fs.existsSync(this.paths.photoFile(twin.id, 'cutout.png'))) {
           fs.mkdirSync(dir, { recursive: true });
           for (const f of ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg']) fs.copyFileSync(this.paths.photoFile(twin.id, f), path.join(dir, f));
           result = { ...twinRes, reused: twin.id };
@@ -464,6 +469,7 @@ export class Library {
             model: opts.model,
             adapt: opts.adapt,
             fallbackModels: opts.fallbackModels,
+            matte: opts.matte,
             device: opts.device,
             quality: opts.quality,
             framing: opts.framing,
@@ -475,6 +481,7 @@ export class Library {
         );
         result = await call;
         result.quality = opts.quality;
+        result.matteAsked = opts.matte?.id || null;
       }
       delete result.paths; // paths are derived from the photo id
       this.db.run("UPDATE photos SET status='done', model=@m, result_json=@res, error=NULL, updated_at=@t WHERE id=@id", {

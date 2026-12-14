@@ -19,7 +19,9 @@ const args = process.argv.slice(2);
 const all = args.includes('--all');
 const only = args.filter((a) => !a.startsWith('--'));
 
-const targets = registry.models.filter((m) => (only.length ? only.includes(m.id) : all || !m.sha256));
+// the optional add-ons (registry.matting) are pinned the same way as the background-removal models
+const everyModel = [...registry.models, ...(registry.matting || [])];
+const targets = everyModel.filter((m) => (only.length ? only.includes(m.id) : all || !m.sha256));
 if (!targets.length) {
   console.log('Every model already has a sha256. Use --all to re-pin.');
   process.exit(0);
