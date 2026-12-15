@@ -104,8 +104,12 @@ class Server:
     # ---------------------------------------------------------------- loop
     def serve_forever(self) -> None:
         self.notify("$/ready", {"pid": _pid(), "methods": sorted(self._methods)})
-        for raw in self.inp:
-            if self._stop.is_set():
+        while not self._stop.is_set():
+            try:
+                raw = self.inp.readline()
+            except ValueError:  # the input was closed under the loop: that is a stop, not an error
+                break
+            if not raw:  # the app closed its end of the pipe
                 break
             line = raw.strip()
             if not line:
@@ -141,11 +145,7 @@ class Server:
             return
         if method == "engine.shutdown":
             self.send({"jsonrpc": "2.0", "id": req_id, "result": True})
-            self._stop.set()
-            try:
-                self.inp.close()
-            except Exception:  # noqa: BLE001
-                pass
+            self._stop.set()  # the read loop ends on this; the input is left open (closing it here broke the loop)
             return
 
         entry = self._methods.get(method or "")
