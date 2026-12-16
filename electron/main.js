@@ -72,8 +72,16 @@ async function bootstrapServices() {
 
   // Models that ran out of GPU memory on this PC run on CPU (remembered across restarts).
   const configureEngine = () =>
-    engine.call('engine.configure', { gpuBlocked: models.gpuBlockedPaths() }).catch((e) => log.warn(`Engine configure failed: ${e.message}`));
+    engine
+      .call('engine.configure', { gpuBlocked: models.gpuBlockedPaths(), gpuAdapter: settings.get('ai.gpuAdapter') })
+      .catch((e) => log.warn(`Engine configure failed: ${e.message}`));
   engine.on('state', (state) => state === 'ready' && configureEngine());
+  // Another graphics card can hold a model the first one could not: forget the "ran out of memory" notes and try again.
+  settings.on('change', (key) => {
+    if (key !== 'ai.gpuAdapter') return;
+    models.clearGpuBlock();
+    configureEngine().then(() => log.info('Graphics card changed - every model will try the graphics card again on the next photo'));
+  });
   engine.on('$/gpuFallback', ({ path: modelPath, reason }) => {
     const m = models.blockGpu(modelPath, reason);
     const name = m?.name || path.basename(modelPath);
@@ -83,7 +91,8 @@ async function bootstrapServices() {
     send('notify', {
       level: 'warn',
       message:
-        `${name} needs more graphics memory than this PC has, so it now runs on the CPU - same quality, slower.` +
+        `${name} ran out of memory on the graphics card it was given, so it now runs on the CPU - same quality, slower.` +
+        ' On a PC with two graphics chips, try Settings > Graphics card.' +
         (lighter && cores && cores <= 4 ? ' For faster results on this PC, try BiRefNet Lite in AI Models.' : ''),
     });
   });

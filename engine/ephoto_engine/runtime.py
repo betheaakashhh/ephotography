@@ -45,6 +45,37 @@ GPU_BLOCKED: Dict[str, str] = {}
 # Called as on_gpu_fallback(model_path, reason) when a model is moved from GPU to CPU.
 on_gpu_fallback: Optional[Callable[[str, str], None]] = None
 
+# Which graphics card DirectML uses. None = automatic: ask for the high-performance one. A number picks that
+# adapter (the order Windows lists the cards in; DirectML's own default is adapter 0, and on a laptop with two
+# graphics chips that is very often the weak integrated one, which then runs out of memory on a big model).
+DML_DEVICE: Optional[int] = None
+# Turned off for good (until the engine restarts) if this onnxruntime refuses the adapter options.
+_dml_options_ok = True
+
+
+def parse_adapter(value) -> Optional[int]:
+    """The app's 'Graphics card' setting -> None (automatic) or an adapter number."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = int(str(value).strip())
+    except ValueError:
+        return None  # "auto", "" or anything else that is not a number
+    return n if 0 <= n <= 15 else None
+
+
+def dml_options() -> Dict[str, str]:
+    """Provider options for DirectML. A chosen adapter is passed alone (an adapter number and a performance
+    preference would be two answers to the same question)."""
+    if DML_DEVICE is not None:
+        return {"device_id": str(DML_DEVICE)}
+    return {"performance_preference": "high_performance"}
+
+
+def _entries(chain: List[str], with_options: bool) -> list:
+    """The provider chain in the form InferenceSession takes: DirectML gets its options, the rest stay names."""
+    return [(name, dml_options()) if (with_options and name == "DmlExecutionProvider") else name for name in chain]
+
 OOM_HINTS = ("not enough memory", "out of memory", "outofmemory", "insufficient memory", "failed to allocate",
              "unable to allocate", "cannot allocate memory", "bad allocation", "bad_alloc", "memoryallocation",
              "8007000e")
@@ -168,9 +199,17 @@ class SessionCache:
                 del self._items[key]
 
     def _create(self, path: str, providers: List[str], threads: Optional[int]):
+        global _dml_options_ok
         errors = []
-        # try the preferred chain first, then CPU only
-        for chain in (providers, ["CPUExecutionProvider"]):
+        # 1) the preferred chain (DirectML with the adapter options), 2) the same chain with DirectML's own
+        # defaults - only if this onnxruntime refused the options -, 3) CPU only
+        attempts = [(providers, True)]
+        if "DmlExecutionProvider" in providers:
+            attempts.append((providers, False))
+        attempts.append((["CPUExecutionProvider"], False))
+        for chain, with_options in attempts:
+            if with_options and "DmlExecutionProvider" in chain and not _dml_options_ok:
+                continue
             so = ort.SessionOptions()
             so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
@@ -180,8 +219,10 @@ class SessionCache:
                 so.enable_mem_pattern = False  # required by DirectML
             so.log_severity_level = 4  # errors are raised to Python and reported by us
             try:
-                sess = ort.InferenceSession(path, sess_options=so, providers=chain)
+                sess = ort.InferenceSession(path, sess_options=so, providers=_entries(chain, with_options))
                 self.last_providers[os.path.abspath(path)] = sess.get_providers()
+                if chain is providers and not with_options and "DmlExecutionProvider" in chain:
+                    _dml_options_ok = False  # it loads without the options, so the options were the problem
                 if chain is not providers and has_gpu(providers):
                     # GPU could not even load the model -> remember, like a failed run
                     GPU_BLOCKED[os.path.abspath(path)] = errors[-1] if errors else "load failed"
@@ -213,4 +254,5 @@ def system_info() -> Dict[str, object]:
         "cores": physical_cores(),
         "logicalCores": os.cpu_count(),
         "gpuBlocked": sorted(GPU_BLOCKED),
+        "gpuAdapter": DML_DEVICE,
     }

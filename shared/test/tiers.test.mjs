@@ -74,3 +74,12 @@ test('"Fine-hair matting" is a switch that is on by default and the registry kee
   assert.ok(!registry.models.some((m) => registry.matting.some((x) => x.id === m.id)), 'ids are unique across both lists');
   assert.ok(!Object.values(TIER_MODEL).some((id) => registry.matting.some((x) => x.id === id)), 'no PC class is told to use an add-on as its model');
 });
+
+test('"Graphics card" is an enum that starts on automatic and only offers numbers the engine accepts', () => {
+  const s = SETTINGS_SCHEMA.find((x) => x.key === 'ai.gpuAdapter');
+  assert.ok(s, 'setting exists');
+  assert.equal(s.type, 'enum');
+  assert.equal(s.default, 'auto');
+  assert.deepEqual(s.options.map((o) => o[0]), ['auto', '0', '1', '2', '3']);
+  assert.ok(s.options.every(([v]) => v === 'auto' || /^\d+$/.test(v)), 'values are "auto" or an adapter number');
+});

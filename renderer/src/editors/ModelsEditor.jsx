@@ -86,7 +86,7 @@ export function ModelsEditor() {
                 {m.installed && m.gpuBlocked && gpus.length > 0 && (
                   <div className="model-note" role="note">
                     <VscInfo aria-hidden="true" />
-                    <span className="grow">Runs on CPU on this PC: {m.gpuBlocked}. Same quality, slower.</span>
+                    <span className="grow">Runs on CPU on this PC: {m.gpuBlocked}. Same quality, slower. With two graphics chips, try Settings &gt; Graphics card.</span>
                     <button type="button" className="btn sm ghost" onClick={() => A.retryGpu(m)}>
                       Retry GPU
                     </button>
