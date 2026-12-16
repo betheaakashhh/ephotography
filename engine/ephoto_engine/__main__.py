@@ -47,20 +47,28 @@ def info(p, ctx: Context):
 @server.method("engine.configure", heavy=True)
 def configure(p, ctx: Context):
     """Runtime options from the app. gpuBlocked: model paths that must run on CPU.
+    gpuAdapter: which graphics card DirectML uses ("auto" or an adapter number).
     resetAdaptive: forget the steps photos were lowered to (see adaptive.py)."""
     from . import matte, segment
 
     if p.get("resetAdaptive"):
         adaptive.GOVERNOR.reset()
 
+    changed = False
     if "gpuBlocked" in p:
         before = dict(runtime.GPU_BLOCKED)
         runtime.set_gpu_blocked(p.get("gpuBlocked") or [])
-        if set(before) != set(runtime.GPU_BLOCKED):
-            segment._segmenters.clear()
-            matte._matters.clear()
-            runtime.SESSIONS.clear()
-    return {"gpuBlocked": sorted(runtime.GPU_BLOCKED)}
+        changed = set(before) != set(runtime.GPU_BLOCKED)
+    if "gpuAdapter" in p:
+        adapter = runtime.parse_adapter(p.get("gpuAdapter"))
+        if adapter != runtime.DML_DEVICE:
+            runtime.DML_DEVICE = adapter
+            changed = True
+    if changed:  # models already loaded keep the card they were loaded on, so they are loaded again
+        segment._segmenters.clear()
+        matte._matters.clear()
+        runtime.SESSIONS.clear()
+    return {"gpuBlocked": sorted(runtime.GPU_BLOCKED), "gpuAdapter": runtime.DML_DEVICE}
 
 
 @server.method("models.verify", heavy=True)

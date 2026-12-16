@@ -273,6 +273,16 @@ test('engine.info tells the app what this PC can handle (hardware class A-D)', a
   assert.ok(r, 'configure accepts resetAdaptive');
 });
 
+test('the "Graphics card" setting reaches the engine and "auto" puts it back', async () => {
+  try {
+    assert.equal((await engine.call('engine.configure', { gpuAdapter: '1' })).gpuAdapter, 1);
+    assert.equal((await engine.call('engine.info')).system.gpuAdapter, 1);
+    assert.equal((await engine.call('engine.configure', { gpuAdapter: 'junk' })).gpuAdapter, null, 'anything else means automatic');
+  } finally {
+    assert.equal((await engine.call('engine.configure', { gpuAdapter: 'auto' })).gpuAdapter, null);
+  }
+});
+
 test('"Adapt to this PC": lighter installed models are offered as fallbacks, and the setting reaches the engine call', async () => {
   const dir = path.join(tmp, 'models-fallback');
   fs.mkdirSync(dir, { recursive: true });
