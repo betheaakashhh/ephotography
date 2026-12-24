@@ -6,8 +6,9 @@ import { layoutSheet, quickCounts, suggestPapers } from '../../../shared/layout.
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, IconButton, Section, Segmented, Select, Slider, Stepper, TextInput, ToggleRow } from '../components/controls.jsx';
-import { IcPrint, IcSheet, VscAdd, VscCheck, VscCloud, VscExport, VscFilePdf, VscLink, VscLoading, VscTrash, VscWarning } from '../icons.jsx';
+import { IcPrint, IcSheet, VscAdd, VscCheck, VscCloud, VscExport, VscFilePdf, VscLink, VscLoading, VscLock, VscSymbolColor, VscTrash, VscWarning } from '../icons.jsx';
 import { loadImage, renderPhoto } from '../lib/composite.js';
+import { CheckResults, checkPhotos } from './ColourEditor.jsx';
 import { rupees, stripExt } from '../lib/format.js';
 import { getState, useStore } from '../store.js';
 
@@ -78,10 +79,24 @@ function SheetEditorInner({ sheet }) {
   const [copies, setCopies] = useState(1);
   const saveTimer = useRef(null);
   const dirty = useRef(false);
+  const [colour, setColour] = useState(null); // what the colour settings do for this sheet's exports
+  const [whiteCheck, setWhiteCheck] = useState(null);
 
   useEffect(() => {
     if (!dirty.current) setDraft(sheet);
   }, [sheet]);
+
+  // the colour status follows the saved sheet (its photos decide the ID-photo lock) and the colour settings
+  const colourSig = ['print.colourMode', 'print.colourProfile', 'print.colourIntent'].map((k) => settings[k]).join('|');
+  useEffect(() => {
+    let alive = true;
+    invoke('sheets.colourInfo', sheet.id)
+      .then((c) => alive && setColour(c))
+      .catch(() => alive && setColour(null));
+    return () => {
+      alive = false;
+    };
+  }, [sheet.id, sheet.updatedAt, colourSig]);
 
   const save = useCallback((next) => {
     dirty.current = true;
@@ -146,12 +161,21 @@ function SheetEditorInner({ sheet }) {
       clearTimeout(saveTimer.current);
       await invoke('sheets.save', { ...draft });
       const r = await invoke(kind === 'pdf' ? 'sheets.exportPdf' : 'sheets.exportJpg', draft.id);
-      if (r?.path) A.toast('success', `Saved ${r.path.split(/[\\/]/).pop()}`, { actions: [{ label: 'Show in folder', run: () => invoke('shell.reveal', r.path).catch(() => {}) }] });
+      if (r?.path) {
+        const note = r.colour?.applied ? ` · ${r.colour.label}` : r.colour?.locked ? ' · plain sRGB (ID photos are never colour-adjusted)' : '';
+        A.toast('success', `Saved ${r.path.split(/[\\/]/).pop()}${note}`, { actions: [{ label: 'Show in folder', run: () => invoke('shell.reveal', r.path).catch(() => {}) }] });
+      }
     } catch (e) {
       A.toast('error', e.message);
     } finally {
       setBusy(null);
     }
+  };
+
+  const checkWhite = async () => {
+    setBusy('check');
+    setWhiteCheck(await checkPhotos(draft.items.map((it) => it.photoId)));
+    setBusy(null);
   };
 
   const share = async () => {
@@ -251,6 +275,29 @@ function SheetEditorInner({ sheet }) {
               {busy === 'print' ? <VscLoading className="spin" /> : <IcPrint />} Print {layout.pages.length * copies > 1 ? `${layout.pages.length * copies} pages` : ''}
             </button>
             <p className="pp-hint">Always prints at 100% (actual size). In the printer dialog choose photo paper and best quality; borderless off unless margins are 0.</p>
+          </div>
+        </Section>
+
+        <Section key={colour && colour.mode !== 'off' ? 'colour-on' : 'colour-off'} id="sp-colour" title="Colour" defaultOpen={!!colour && colour.mode !== 'off'}>
+          <div className="pp-body">
+            <div className="row" style={{ gap: 6, alignItems: 'flex-start' }}>
+              {colour?.locked ? <VscLock style={{ marginTop: 2 }} /> : <VscSymbolColor style={{ marginTop: 2 }} />}
+              <div className="grow">
+                <div>PDF and JPG exports: <b>{colour ? colour.label : 'Plain sRGB'}</b></div>
+                {colour?.locked && <div className="subtle" style={{ fontSize: 'var(--fs-xs)', marginTop: 2 }}>{colour.reason}</div>}
+                {colour?.error && <div className="warn-text" style={{ marginTop: 2 }}>{colour.error}</div>}
+              </div>
+            </div>
+            <p className="pp-hint">The Print button always prints the plain sRGB sheet and the printer driver does the colour. To use a printer profile, export the PDF or JPG and print that file with the driver&apos;s colour management turned off.</p>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button type="button" className="btn sm" onClick={() => A.openColour()}>
+                <VscSymbolColor /> Print colour…
+              </button>
+              <button type="button" className="btn sm" onClick={checkWhite} disabled={!!busy || !draft.items.length} title="Reads the finished photos and says whether the white background prints as paper white">
+                {busy === 'check' ? <VscLoading className="spin" /> : <VscCheck />} Check paper white
+              </button>
+            </div>
+            <CheckResults result={whiteCheck} compact />
           </div>
         </Section>
 

@@ -6,6 +6,10 @@ printer resolution. Output:
   * one JPEG/PNG per page  (exact pixel size = paper mm / 25.4 * DPI, DPI tag set)
   * one multi-page PDF whose page size is exactly the paper size, so printing
     at "Actual size / 100 %" gives true 35 x 45 mm photos.
+
+Colour: with a ``colour`` setting (see colour.py) each finished page is converted to the printer's profile and the profile is
+embedded in the JPEG, PNG and PDF. Without one (ID photo sheets, or colour switched off) nothing changes: the files are the
+same bytes as in versions before 2.6.0.
 """
 from __future__ import annotations
 
@@ -16,7 +20,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import imageio
+from . import colour as colourmod
+from . import imageio, pdfout
 from .compose import _font, hex_to_rgb, mm_to_px
 from .rpc import Context
 
@@ -51,6 +56,39 @@ def _guides(draw: ImageDraw.ImageDraw, rects: List[Tuple[int, int, int, int]], m
                 draw.line([cx, cy + sy * off, cx, cy + sy * (off + L)], fill=color, width=lw)
 
 
+def write_outputs(pages: List[Image.Image], page_icc: "bytes | None", formats: List[str], out_dir: str, base: str, dpi: int,
+                  title: str) -> Tuple[List[str], "str | None"]:
+    """Write the finished pages as JPEG / PNG (one file per page) and one PDF, embedding ``page_icc`` when there is one.
+
+    Without a profile the files are written exactly as versions before 2.6.0 wrote them."""
+    files: List[str] = []
+    icc_kw = {"icc_profile": page_icc} if page_icc else {}
+    for pi, canvas in enumerate(pages):
+        suffix = f"_p{pi + 1}" if len(pages) > 1 else ""
+        if "jpg" in formats:
+            path = os.path.join(out_dir, f"{base}{suffix}.jpg")
+            tmp = path + ".tmp"
+            canvas.save(tmp, "JPEG", quality=95, subsampling=0, dpi=(dpi, dpi), **icc_kw)
+            os.replace(tmp, path)
+            files.append(path)
+        if "png" in formats:
+            path = os.path.join(out_dir, f"{base}{suffix}.png")
+            canvas.save(path + ".tmp", "PNG", dpi=(dpi, dpi), **icc_kw)
+            os.replace(path + ".tmp", path)
+            files.append(path)
+    pdf = None
+    if "pdf" in formats and pages:
+        pdf = os.path.join(out_dir, f"{base}.pdf")
+        if page_icc:
+            pdfout.write_pdf(pdf, pages, float(dpi), title, page_icc)
+        else:  # no colour settings: exactly what earlier versions wrote
+            tmp = pdf + ".tmp"
+            pages[0].save(tmp, "PDF", resolution=float(dpi), save_all=True, append_images=pages[1:],
+                          quality=95, subsampling=0, title=title)
+            os.replace(tmp, pdf)
+    return files, pdf
+
+
 def render_sheet(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     dpi = int(p.get("dpi", 300))
     paper = p["paper"]
@@ -63,8 +101,10 @@ def render_sheet(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     formats = p.get("formats", ["jpg", "pdf"])
     os.makedirs(out_dir, exist_ok=True)
     cache: Dict[Tuple[str, int, int], np.ndarray] = {}
+    colour_cfg = p.get("colour")
     pages_out: List[Image.Image] = []
-    files: List[str] = []
+    page_icc = None
+    cinfo: Dict[str, Any] = {"mode": "off"}
     pages = p["pages"]
     total = sum(len(pg["placements"]) for pg in pages) or 1
     done = 0
@@ -90,25 +130,11 @@ def render_sheet(p: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             font = _font(fs)
             tw = draw.textlength(footer, font=font)
             draw.text(((pw - tw) / 2, ph - fs - mm_to_px(1.0, dpi)), footer, fill=(120, 120, 120), font=font)
+        canvas, page_icc, cinfo = colourmod.prepare(canvas, colour_cfg)
         pages_out.append(canvas)
-        suffix = f"_p{pi + 1}" if len(pages) > 1 else ""
-        if "jpg" in formats:
-            path = os.path.join(out_dir, f"{base}{suffix}.jpg")
-            tmp = path + ".tmp"
-            canvas.save(tmp, "JPEG", quality=95, subsampling=0, dpi=(dpi, dpi))
-            os.replace(tmp, path)
-            files.append(path)
-        if "png" in formats:
-            path = os.path.join(out_dir, f"{base}{suffix}.png")
-            canvas.save(path + ".tmp", "PNG", dpi=(dpi, dpi))
-            os.replace(path + ".tmp", path)
-            files.append(path)
 
-    pdf = None
-    if "pdf" in formats and pages_out:
-        pdf = os.path.join(out_dir, f"{base}.pdf")
-        tmp = pdf + ".tmp"
-        pages_out[0].save(tmp, "PDF", resolution=float(dpi), save_all=True, append_images=pages_out[1:],
-                          quality=95, subsampling=0, title=p.get("title", "ePhotography print sheet"))
-        os.replace(tmp, pdf)
-    return {"files": files, "pdf": pdf, "pages": len(pages_out), "pixelSize": [pw, ph], "dpi": dpi}
+    files, pdf = write_outputs(pages_out, page_icc, formats, out_dir, base, dpi, p.get("title", "ePhotography print sheet"))
+    result = {"files": files, "pdf": pdf, "pages": len(pages_out), "pixelSize": [pw, ph], "dpi": dpi}
+    if colour_cfg:
+        result["colour"] = {**cinfo, "profileEmbedded": bool(page_icc), "whiteSendsAs": list(colourmod.device_white(colour_cfg))}
+    return result

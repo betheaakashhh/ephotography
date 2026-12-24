@@ -2,6 +2,7 @@
 // VS Code-style Settings editor (renderer). Keys are dotted like VS Code.
 //
 // type: boolean | number | string | enum | color | path | secret | text
+// hidden: true = kept like any setting but not listed in the Settings editor (it has a screen of its own).
 // Values marked `secret` are encrypted with the OS keychain (Electron safeStorage)
 // and never sent back to the renderer in clear text.
 
@@ -43,6 +44,16 @@ export const SETTINGS_SCHEMA = [
   { key: 'print.offsetY', category: 'Print', title: 'Calibration: vertical offset (mm)', type: 'number', default: 0, min: -10, max: 10, step: 0.1 },
   { key: 'print.scale', category: 'Print', title: 'Calibration: scale (%)', type: 'number', default: 100, min: 90, max: 110, step: 0.1, description: 'If a 100 mm line prints as 98.6 mm, enter 101.4.' },
   { key: 'print.footer', category: 'Print', title: 'Studio name on sheet', type: 'boolean', default: false },
+
+  // Printer-aware colour (2.6.0). Managed in the "Print colour" tab (Print > Printer colour...), so they are hidden from the list here.
+  { key: 'print.colourPreset', category: 'Print', title: 'Print colour: preset', type: 'string', default: 'off', hidden: true },
+  { key: 'print.colourMode', category: 'Print', title: 'Print colour: option', type: 'enum', default: 'off', hidden: true, options: [['off', 'Off'], ['srgb', 'Print lab (sRGB)'], ['trim', 'Tone trim only'], ['profile', 'Printer profile']] },
+  { key: 'print.colourProfile', category: 'Print', title: 'Print colour: printer profile', type: 'string', default: '', hidden: true },
+  { key: 'print.colourIntent', category: 'Print', title: 'Print colour: rendering intent', type: 'enum', default: 'relative', hidden: true, options: [['relative', 'Relative'], ['perceptual', 'Perceptual'], ['saturation', 'Saturation'], ['absolute', 'Absolute']] },
+  { key: 'print.colourBpc', category: 'Print', title: 'Print colour: black point compensation', type: 'boolean', default: true, hidden: true },
+  { key: 'print.colourBrightness', category: 'Print', title: 'Print colour: brightness', type: 'number', default: 0, min: -40, max: 40, step: 1, hidden: true },
+  { key: 'print.colourContrast', category: 'Print', title: 'Print colour: contrast', type: 'number', default: 0, min: -50, max: 50, step: 1, hidden: true },
+  { key: 'print.colourSaturation', category: 'Print', title: 'Print colour: colour strength', type: 'number', default: 0, min: -60, max: 60, step: 1, hidden: true },
 
   // ------------------------------------------------------------------ Library
   { key: 'library.location', category: 'Library', title: 'Library folder', type: 'path', default: '', description: 'Where photos, cut-outs and sheets are stored. Empty = app data folder. Changing this moves nothing - copy the folder yourself first.' },

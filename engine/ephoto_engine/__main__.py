@@ -16,7 +16,8 @@ sys.stdout = sys.stderr
 from . import __version__  # noqa: E402
 from . import compose as composemod  # noqa: E402
 from . import face as facemod  # noqa: E402
-from . import adaptive, develop, hardware, imageio, pipeline, render, runtime  # noqa: E402
+from . import adaptive, colour, colour_test, develop, hardware, imageio, pipeline, render, runtime  # noqa: E402
+from .rpc import INVALID_PARAMS as INVALID_PARAMS_CODE  # noqa: E402
 from .rpc import Context, RpcError, Server  # noqa: E402
 
 server = Server(out=_PROTOCOL_OUT)
@@ -41,6 +42,7 @@ def info(p, ctx: Context):
         "faceModel": os.path.exists(facemod.DEFAULT_YUNET),
         "heif": imageio.HEIF,
         "formats": sorted(imageio.SUPPORTED_EXT),
+        "colour": {"lcms": colour.available()},
     }
 
 
@@ -167,10 +169,73 @@ def develop_render(p, ctx: Context):
     return develop.render(p, ctx)
 
 
+def _profile_error(exc: "colour.ProfileRejected") -> RpcError:
+    return RpcError(INVALID_PARAMS_CODE, exc.message, {"code": exc.code})
+
+
+@server.method("colour.inspect")
+def colour_inspect(p, ctx: Context):
+    """Check a printer profile file before the app keeps a copy of it."""
+    pipeline.require(p, "path")
+    try:
+        return colour.inspect(p["path"])
+    except colour.ProfileRejected as exc:
+        raise _profile_error(exc)
+
+
+@server.method("colour.softproof")
+def colour_softproof(p, ctx: Context):
+    """Draw an image the way the print will look (for an sRGB screen) into ``out`` (a JPEG)."""
+    pipeline.require(p, "src", "out")
+    import cv2
+
+    rgb = imageio.load_rgb(p["src"])
+    side = int(p.get("maxSide") or 0)
+    h, w = rgb.shape[:2]
+    if side and max(h, w) > side:
+        s = side / max(h, w)
+        rgb = cv2.resize(rgb, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+    from PIL import Image
+
+    try:
+        proofed, info = colour.softproof(Image.fromarray(rgb, "RGB"), p.get("colour"), bool(p.get("simulatePaper")))
+    except colour.ProfileRejected as exc:
+        raise _profile_error(exc)
+    import numpy as np
+
+    imageio.save_jpeg(np.asarray(proofed), p["out"], 92)
+    return {"out": p["out"], "width": proofed.width, "height": proofed.height, **info}
+
+
+@server.method("colour.check")
+def colour_check(p, ctx: Context):
+    """The paper-white check for finished photos (read only)."""
+    pipeline.require(p, "photos")
+    try:
+        return colour.check_photos(list(p["photos"]), p.get("colour"))
+    except colour.ProfileRejected as exc:
+        raise _profile_error(exc)
+
+
+@server.method("colour.testsheet")
+def colour_testsheet(p, ctx: Context):
+    """The A/B colour test sheet: plain sRGB on the left, the current colour settings on the right."""
+    pipeline.require(p, "paper", "outDir")
+    try:
+        return colour_test.render_test_sheet(p, ctx)
+    except colour.ProfileRejected as exc:
+        raise _profile_error(exc)
+    except ValueError as exc:
+        raise RpcError(INVALID_PARAMS_CODE, str(exc), {"code": "paper-too-small"})
+
+
 @server.method("sheet.render")
 def sheet_render(p, ctx: Context):
     pipeline.require(p, "paper", "pages", "outDir")
-    return render.render_sheet(p, ctx)
+    try:
+        return render.render_sheet(p, ctx)
+    except colour.ProfileRejected as exc:
+        raise _profile_error(exc)
 
 
 def _selftest() -> int:

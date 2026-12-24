@@ -72,6 +72,7 @@ const MENUS = {
     { label: 'New Print Sheet from Selection', command: 'sheet.new' },
     'sep',
     { label: 'Print Calibration Page', command: 'print.calibrate' },
+    { label: 'Printer Colour…', command: 'colour.open' },
     { label: 'Printer & Paper Settings', run: () => A.openSettings('print.') },
   ],
   Help: () => [

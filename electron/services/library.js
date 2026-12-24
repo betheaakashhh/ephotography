@@ -6,6 +6,7 @@ import path from 'node:path';
 import { computeCrop, mmToPx } from '../../shared/crop.js';
 import { developGeometry, isIdentityDevelop, normalizeDevelop, PROXY_MAX_SIDE } from '../../shared/develop.js';
 import { layoutSheet } from '../../shared/layout.js';
+import { colourConfig, colourLock, describeColour } from '../../shared/print-colour.js';
 import { parseJson } from './db.js';
 
 export const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif']);
@@ -50,6 +51,8 @@ export class Library {
       headRange: spec.headRange || null,
       background: spec.background || '#FFFFFF',
       straighten: spec.straighten !== false,
+      // 'photo' = a regular photo (colour settings may apply); anything else is an ID photo, which is never colour-adjusted
+      purpose: spec.purpose === 'photo' ? 'photo' : 'id',
     };
     if (!(s.widthMm > 5 && s.heightMm > 5 && s.widthMm < 400 && s.heightMm < 400)) throw new Error('Size must be between 5 and 400 mm');
     const i = custom.findIndex((c) => c.id === s.id);
@@ -685,11 +688,10 @@ export class Library {
     return layoutSheet({ paper, items: layItems, margin: options.margin, gap: options.gap, orientation: options.orientation, align: options.align });
   }
 
-  async renderSheet(id, { onProgress } = {}) {
-    const s = this.sheet(id);
+  /** Make sure every photo on the sheet has a final at the sheet DPI, and work out the pages. */
+  async _prepareSheet(s) {
     if (!s) throw new Error('Sheet not found');
     if (!s.items.length) throw new Error('Add at least one photo');
-    // make sure each photo has a final at the sheet DPI
     for (const it of s.items) {
       const p = this.photo(it.photoId);
       if (!p || p.status !== 'done') throw new Error(`"${p?.name || it.photoId}" is not processed yet`);
@@ -699,24 +701,32 @@ export class Library {
     const pages = layout.pages.map((pg) => ({
       placements: pg.placements.map((pl) => ({ ...pl, src: this.paths.photoFile(s.items[pl.item].photoId, 'final.jpg') })),
     }));
+    return { layout, pages };
+  }
+
+  _sheetRequest(s, layout, pages, outDir, formats) {
+    const studio = this.settings.get('profile.studioName');
+    return {
+      paper: { w: layout.paperW, h: layout.paperH },
+      dpi: s.dpi,
+      pages,
+      cutGuides: s.options.cutGuides,
+      outDir,
+      baseName: 'sheet',
+      formats,
+      footer: s.options.footer && studio ? studio : null,
+      title: s.name,
+    };
+  }
+
+  async renderSheet(id, { onProgress } = {}) {
+    const s = this.sheet(id);
+    const { layout, pages } = await this._prepareSheet(s);
     const outDir = this.paths.sheetDir(id);
     fs.rmSync(outDir, { recursive: true, force: true });
-    const studio = this.settings.get('profile.studioName');
-    const r = await this.engine.call(
-      'sheet.render',
-      {
-        paper: { w: layout.paperW, h: layout.paperH },
-        dpi: s.dpi,
-        pages,
-        cutGuides: s.options.cutGuides,
-        outDir,
-        baseName: 'sheet',
-        formats: ['jpg', 'pdf'],
-        footer: s.options.footer && studio ? studio : null,
-        title: s.name,
-      },
-      { onProgress },
-    );
+    // the sheet kept in the library, previewed and printed with the Print button is always plain sRGB: the Windows
+    // printer driver does the colour for it. Colour-converted copies are made for export only (renderSheetColour).
+    const r = await this.engine.call('sheet.render', this._sheetRequest(s, layout, pages, outDir, ['jpg', 'pdf']), { onProgress });
     const files = {
       pages: r.files.map((f) => this.paths.rel(f)),
       pdf: r.pdf ? this.paths.rel(r.pdf) : null,
@@ -728,6 +738,55 @@ export class Library {
     this.db.run('UPDATE sheets SET files_json=@f, layout_json=@l, updated_at=@t WHERE id=@id', { id, f: files, l: layout, t: now() });
     this.bus.emit('sheets:changed', id);
     return this.sheet(id);
+  }
+
+  // ---------------------------------------------------------- print colour
+  /** Sizes (specs) of the photos on a sheet. */
+  _sheetSpecs(items) {
+    return items.map((it) => {
+      const row = this.db.get('SELECT edit_json FROM photos WHERE id=@id', { id: it.photoId });
+      return this.spec(parseJson(row?.edit_json, {}).specId || this.settings.get('photo.defaultSpec'));
+    });
+  }
+
+  /**
+   * What the colour settings do for this sheet's exports.
+   * @returns {{mode, applied: boolean, locked: boolean, reason: string|null, error: string|null, cfg: object|null, label: string, profileName: string|null}}
+   */
+  sheetColour(sheetOrId) {
+    const s = typeof sheetOrId === 'string' ? this.sheet(sheetOrId) : sheetOrId;
+    const mode = this.settings.get('print.colourMode') || 'off';
+    const out = { mode, applied: false, locked: false, reason: null, error: null, cfg: null, label: describeColour('off'), profileName: null };
+    if (mode === 'off' || !s) return out;
+    const lock = colourLock(this._sheetSpecs(s.items));
+    if (lock.locked) return { ...out, locked: true, reason: lock.reason, label: 'Plain sRGB (ID photos are never colour-adjusted)' };
+    const profileId = this.settings.get('print.colourProfile');
+    const entry = mode === 'profile' && profileId ? this.profiles?.get(profileId) : null;
+    const r = colourConfig((k) => this.settings.get(k), mode === 'profile' ? this.profiles?.pathOf(profileId) || null : null);
+    if (!r.ok) return { ...out, error: r.error };
+    return { ...out, applied: !!r.cfg, cfg: r.cfg, profileName: entry?.name || null, label: describeColour(mode, entry?.name) };
+  }
+
+  /**
+   * A colour-converted copy of the sheet for export, made in a scratch folder (the caller copies it where the user chose
+   * and then deletes `dir`). Returns null when the colour settings do not apply to this sheet: export the plain files then.
+   */
+  async renderSheetColour(id, format, { onProgress } = {}) {
+    const s = this.sheet(id);
+    const info = this.sheetColour(s);
+    if (info.error) throw new Error(info.error);
+    if (!info.cfg) return null;
+    const { layout, pages } = await this._prepareSheet(s);
+    const dir = this.paths.tmp(`sheet-colour-${id}-${Date.now()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      const r = await this.engine.call('sheet.render', { ...this._sheetRequest(s, layout, pages, dir, [format]), colour: info.cfg }, { onProgress });
+      const { cfg, ...rest } = info;
+      return { dir, files: r.files, pdf: r.pdf || null, colour: { ...rest, engine: r.colour || null } };
+    } catch (e) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
   }
 
   markPrinted(id, copies = 1) {

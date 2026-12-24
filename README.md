@@ -35,6 +35,7 @@ It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephoto
 | Background | White | Any colour, gradients, transparent PNG, or keep the original. Spec warnings, e.g. "Passport needs white". |
 | Sheets | 3/6/9/12 fixed | Any count on any paper, mixed sizes and people on one sheet, multi-page. Paper suggestions, cut lines or crop marks, 300/360/600/720 DPI, JPG + PDF. |
 | Printing | Download, then print from another app | Direct print at 100 % scale with paper size set, plus a calibration page so 35×45 mm prints as 35×45 mm. |
+| Print colour | None | Optional, off by default: export sheets converted for your printer (RGB ICC profile, rendering intent, tone trim) or tagged for a print lab, with a soft-proof, an A/B colour test sheet and a paper-white check. Never applied to ID photos. See [docs/PRINT-COLOUR.md](docs/PRINT-COLOUR.md). |
 | Storage | MongoDB / server disk | Local SQLite library on your PC. Optional cloud sync per folder or photo (Google Drive/OneDrive/Dropbox folder, or S3-compatible such as Cloudflare R2). |
 | Editing | None | Crop, rotate, straighten and perspective on the original photo, light and colour adjustments, and a retouch brush that removes fingers, blemishes and small objects. Works before or after background removal. The original is never changed. |
 | Many photos | One at a time | Persistent batch queue that survives restarts, with pause, resume and retry. Drop a whole folder. |
@@ -126,23 +127,23 @@ node scripts/develop-parity/check.mjs   # image editor: live preview (WebGL) and
 electron/            main process (ESM)
   main.js            window, ephoto:// protocol, CSP, IPC
   preload.cjs        sandboxed bridge -> window.ephoto
-  ipc.js             the API the UI calls (photos.*, sheets.*, batch.*, sync.*, models.*, print.*)
-  services/          db (SQLite), library, batch queue, engine client, models, print, settings, sync/
+  ipc.js             the API the UI calls (photos.*, sheets.*, batch.*, sync.*, models.*, print.*, colour.*)
+  services/          db (SQLite), library, batch queue, engine client, models, print, settings, printer colour (profiles, colour), sync/
 renderer/            React 19 UI (Vite)
   src/workbench/     title bar, activity bar, side bar, editor area, panel, status bar, overlays
-  src/editors/       Photo, Image (crop / adjust / retouch), Sheet, Welcome, Gallery, Settings, Models, Profile, Shortcuts
+  src/editors/       Photo, Image (crop / adjust / retouch), Sheet, Welcome, Gallery, Settings, Models, Print colour, Profile, Shortcuts
   src/mock/          in-browser demo backend
-shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, specs.json, papers.json, models.json, settings schema
+shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, print-colour.js, specs.json, papers.json, models.json, settings schema
 engine/              Python compute engine (stdio JSON-RPC)
   bench/             quality benchmark for the cut-out pipeline (see engine/bench/README.md)
-  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, develop (image editor)
+  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, colour (print colour), develop (image editor)
   assets/            face_yunet.onnx (bundled, 300 KB)
 scripts/             build-engine.mjs, pin-model-hashes.mjs, check-models.mjs, test-all.mjs, sync-version.mjs, inspect-model.py, build-installer-art.*, apply-*-config.mjs, develop-parity/
-docs/                ARCHITECTURE.md, PRINTING_INDIA.md
+docs/                ARCHITECTURE.md, PRINTING_INDIA.md, PRINT-COLOUR.md
 build/               app icon
 ```
 
-Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows installer is described in [docs/INSTALLER.md](docs/INSTALLER.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md).
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows installer is described in [docs/INSTALLER.md](docs/INSTALLER.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md). Print colour is described in [docs/PRINT-COLOUR.md](docs/PRINT-COLOUR.md).
 
 ## How background removal reaches remove.bg quality offline
 
@@ -204,6 +205,9 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | Hair looks the same with the add-on downloaded | The add-on runs only in **Maximum** quality, only on PCs of class A and B, only on a plain wall and only with **Fine-hair matting** on. **AI Models → Add-ons** says which of these is missing, and **Help → Show Output Log** has a line `Fine-hair matting skipped: …` when it was tried and not used. |
 | Warning *The background is not a plain wall…* | No AI model was used (none is installed, or none fitted into memory), and the Classic method cannot handle this background. Install a model in **AI Models** (the recommended one for this PC is marked). |
 | Print comes out the wrong size | Print the calibration sheet (**Print → Calibrate**). Make sure the driver's paper size matches and "fit to page" is off. |
+| Prints look dark, flat or dull compared with the screen | **Print → Printer Colour…**: choose a preset, print the colour test sheet on your paper and adjust the tone trim, or import a printer profile. Export the sheet as PDF/JPG and print that file with the driver's colour management **off**. The Print button is unchanged and cannot use a profile. Regular-photo sizes only: ID photos are never adjusted. |
+| The white background prints grey or tinted | **Colour → Check paper white** in the sheet editor (or **Print colour → Paper-white check**) reads the photo and says whether the wall is paper white. For an ID photo fix the exposure or background, not the printer. |
+| Importing a printer profile fails | Only RGB printer profiles (`.icc`, `.icm`) are accepted. CMYK, scanner and damaged files are refused with a message that says why. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | BiRefNet says the graphics card ran out of memory on a laptop that has an NVIDIA/AMD card **and** an Intel chip | Windows may have given the app the small integrated chip (Task Manager → Performance lists them as GPU 0, GPU 1). **Settings → Graphics card** is Automatic (asks for the strongest card); if that still picks the wrong one, try Card 1, Card 2. Changing it lets every model try the graphics card again. If it is still the same on the strong card, the model really is too big for its memory and the CPU result is identical, only slower. |

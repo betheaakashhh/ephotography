@@ -3,14 +3,17 @@
 import { BrowserWindow, clipboard, dialog, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PRESETS } from '../shared/print-colour.js';
 
 export function buildApi(ctx) {
-  const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, getWindow, restartEngine } = ctx;
+  const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, profiles, colour, getWindow, restartEngine } = ctx;
   const win = () => getWindow() || BrowserWindow.getFocusedWindow();
   const saveDialog = async (title, defaultName, filters) => {
     const r = await dialog.showSaveDialog(win(), { title, defaultPath: path.join(app.getPath('documents'), defaultName), filters });
     return r.canceled ? null : r.filePath;
   };
+  // the colour result without the engine dictionary (it holds file paths the renderer has no use for)
+  const publicColour = ({ cfg, ...rest } = {}) => rest;
   const safeName = (s) => String(s || 'photo').replace(/\.[^.]+$/, '').replace(/[^\w\- ]+/g, '_').slice(0, 60) || 'photo';
 
   return {
@@ -24,6 +27,7 @@ export function buildApi(ctx) {
       papers: papers.papers,
       dpiOptions: papers.dpiOptions,
       models: models.list(),
+      profiles: profiles.list(),
       folders: library.folders(),
       stats: library.stats(),
       batch: batch.summary(),
@@ -106,22 +110,48 @@ export function buildApi(ctx) {
     'sheets.delete': (id) => library.deleteSheet(id),
     'sheets.setCloud': (id, on) => library.setSheetCloud(id, on),
     'sheets.print': (id, opts) => printer.printSheet(id, opts),
+    // Exports use the colour settings (Print colour) when they apply to the sheet; the Print button never does.
     'sheets.exportPdf': async (id) => {
       let s = library.sheet(id);
-      if (!s.files?.pdf) s = await library.renderSheet(id);
+      const info = library.sheetColour(s);
+      if (info.error) throw new Error(info.error);
+      if (!info.cfg && !s.files?.pdf) s = await library.renderSheet(id);
       const dest = await saveDialog('Save print sheet as PDF', `${safeName(s.name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!dest) return null;
+      if (info.cfg) {
+        const r = await library.renderSheetColour(id, 'pdf', { onProgress: (p) => ctx.bus.emit('sheet:progress', { id, ...p }) });
+        try {
+          fs.copyFileSync(r.pdf, dest);
+        } finally {
+          fs.rmSync(r.dir, { recursive: true, force: true });
+        }
+        return { path: dest, colour: publicColour(r.colour) };
+      }
       fs.copyFileSync(paths.abs(s.files.pdf), dest);
-      return { path: dest };
+      return { path: dest, colour: publicColour(info) };
     },
     'sheets.exportJpg': async (id) => {
       let s = library.sheet(id);
-      if (!s.files?.pages?.length) s = await library.renderSheet(id);
+      const info = library.sheetColour(s);
+      if (info.error) throw new Error(info.error);
+      if (!info.cfg && !s.files?.pages?.length) s = await library.renderSheet(id);
       const dest = await saveDialog('Save print sheet as JPEG', `${safeName(s.name)}.jpg`, [{ name: 'JPEG', extensions: ['jpg'] }]);
       if (!dest) return null;
-      s.files.pages.forEach((p, i) => fs.copyFileSync(paths.abs(p), i === 0 ? dest : dest.replace(/\.jpg$/i, `_p${i + 1}.jpg`)));
-      return { path: dest, pages: s.files.pages.length };
+      const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : dest.replace(/\.jpg$/i, `_p${i + 1}.jpg`)));
+      if (info.cfg) {
+        const r = await library.renderSheetColour(id, 'jpg', { onProgress: (p) => ctx.bus.emit('sheet:progress', { id, ...p }) });
+        try {
+          put(r.files);
+        } finally {
+          fs.rmSync(r.dir, { recursive: true, force: true });
+        }
+        return { path: dest, pages: r.files.length, colour: publicColour(r.colour) };
+      }
+      put(s.files.pages.map((p) => paths.abs(p)));
+      return { path: dest, pages: s.files.pages.length, colour: publicColour(info) };
     },
+    /** What the colour settings do for this sheet's exports (shown in the sheet editor). */
+    'sheets.colourInfo': (id) => publicColour(library.sheetColour(id)),
 
     // ---------------------------------------------------------------- batch
     'batch.jobs': () => batch.jobs(),
@@ -158,6 +188,32 @@ export function buildApi(ctx) {
     // ---------------------------------------------------------------- print
     'print.printers': () => printer.printers(),
     'print.calibration': (paperId, printerName, apply) => printer.printCalibration({ paper: papers.papers.find((p) => p.id === paperId) || papers.papers[0], printer: printerName, applyCalibration: apply }),
+
+    // --------------------------------------------------------- print colour
+    'colour.presets': () => PRESETS,
+    'colour.profiles': () => profiles.list(),
+    'colour.importProfile': async () => {
+      const r = await dialog.showOpenDialog(win(), { title: 'Choose a printer colour profile (.icc)', filters: [{ name: 'ICC colour profile', extensions: ['icc', 'icm'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      return profiles.importFile(r.filePaths[0]);
+    },
+    'colour.renameProfile': (id, name) => profiles.rename(id, name),
+    'colour.removeProfile': (id) => colour.removeProfile(id),
+    'colour.applyPreset': (id) => colour.applyPreset(id),
+    'colour.softproof': (o) => colour.softproof(o || {}),
+    'colour.check': (photoIds) => colour.check(photoIds),
+    'colour.testSheet': async (o = {}) => {
+      const format = o.format === 'png' ? 'png' : 'pdf';
+      const dest = await saveDialog('Save the colour test sheet', `colour-test-sheet.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
+      if (!dest) return null;
+      const r = await colour.testSheet({ ...o, format });
+      try {
+        fs.copyFileSync(r.file, dest);
+      } finally {
+        fs.rmSync(r.dir, { recursive: true, force: true });
+      }
+      return { path: dest, colour: r.colour, paper: r.paper };
+    },
 
     // ----------------------------------------------------------------- sync
     'sync.status': () => sync.status(),

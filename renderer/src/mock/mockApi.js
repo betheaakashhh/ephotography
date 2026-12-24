@@ -6,6 +6,7 @@
 // otherwise synthetic illustrated portraits are generated.
 import { normalizeDevelop } from '../../../shared/develop.js';
 import { layoutSheet } from '../../../shared/layout.js';
+import { PRESETS, colourLock, describeColour, presetSettings, specPurpose } from '../../../shared/print-colour.js';
 import modelsFile from '../../../shared/models.json';
 import { allModels } from '../../../shared/model-roles.js';
 import papersFile from '../../../shared/papers.json';
@@ -95,6 +96,7 @@ export function createMockApi() {
   ];
   const photos = new Map();
   const sheets = new Map();
+  const profiles = []; // imported printer profiles (demo)
   const jobs = [];
   const logs = [];
   let paused = false;
@@ -297,6 +299,21 @@ export function createMockApi() {
   function sheetDefaults() {
     return { margin: settings['print.margin'], gap: settings['print.gap'], cutGuides: settings['print.cutGuides'], align: settings['print.align'], orientation: 'auto', footer: settings['print.footer'] };
   }
+  /** What the colour settings do for a sheet's exports (mirrors Library.sheetColour in the real app). */
+  function colourInfo(sheet) {
+    const mode = settings['print.colourMode'] || 'off';
+    const out = { mode, applied: false, locked: false, reason: null, error: null, label: describeColour('off'), profileName: null };
+    if (mode === 'off' || !sheet) return out;
+    const lock = colourLock((sheet.items || []).map((it) => { const p = photos.get(it.photoId); return spec(p ? editFor(p).specId : settings['photo.defaultSpec']); }));
+    if (lock.locked) return { ...out, locked: true, reason: lock.reason, label: 'Plain sRGB (ID photos are never colour-adjusted)' };
+    if (mode === 'profile') {
+      const entry = profiles.find((p) => p.id === settings['print.colourProfile']);
+      if (!entry) return { ...out, error: 'No printer profile is chosen. Import one in Print colour, or pick another option.' };
+      return { ...out, applied: true, profileName: entry.name, label: describeColour(mode, entry.name) };
+    }
+    return { ...out, applied: true, label: describeColour(mode) };
+  }
+
   function makeSheet(data, t = now()) {
     const options = { ...sheetDefaults(), ...(data.options || {}) };
     const items = (data.items || []).filter((it) => it.photoId && it.copies > 0);
@@ -412,6 +429,7 @@ export function createMockApi() {
       papers: papersFile.papers,
       dpiOptions: papersFile.dpiOptions,
       models,
+      profiles: profiles.map((p) => ({ ...p })),
       folders: api['folders.list'](),
       stats: api['app.stats'](),
       batch: summary(),
@@ -593,8 +611,67 @@ export function createMockApi() {
       log(`Printed "${s.name}" on ${opts.printer || settings['print.printer'] || 'EPSON L3250 Series'} (${s.layout.pages.length} page, 100% scale)`, 'info', 'print');
       return { ok: true, printer: opts.printer || 'EPSON L3250 Series', pages: s.layout.pages.length };
     },
-    'sheets.exportPdf': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.pdf` }),
-    'sheets.exportJpg': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.jpg`, pages: 1 }),
+    'sheets.colourInfo': (id) => colourInfo(sheets.get(id)),
+    'sheets.exportPdf': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.pdf`, colour: colourInfo(sheets.get(id)) }),
+    'sheets.exportJpg': async (id) => ({ path: `C:\\Users\\Studio\\Documents\\${sheets.get(id).name}.jpg`, pages: 1, colour: colourInfo(sheets.get(id)) }),
+
+    // ------------------------------------------------------- print colour (demo)
+    'colour.presets': () => PRESETS,
+    'colour.profiles': () => profiles.map((p) => ({ ...p })),
+    'colour.importProfile': async () => {
+      await wait(250);
+      const known = profiles.find((p) => p.id === 'demo0000000000a1');
+      if (known) return { ...known, existing: true };
+      const e = { id: 'demo0000000000a1', name: 'EPSON L3250 Premium Glossy (demo)', fileName: 'EPL3250_PremiumGlossy.icc', description: 'EPSON L3250 Premium Glossy', colourSpace: 'RGB', deviceClass: 'prtr', version: '2.4', sizeBytes: 548712, sha256: 'demo', intents: { perceptual: true, relative: true, saturation: true, absolute: true }, paperWhite: { L: 95.4, a: 0.3, b: -2.1 }, warning: null, importedAt: now(), missing: false };
+      profiles.push(e);
+      emit('profiles:changed');
+      return { ...e, existing: false };
+    },
+    'colour.renameProfile': (id, name) => {
+      const p = profiles.find((x) => x.id === id);
+      if (p) p.name = String(name).trim() || p.name;
+      emit('profiles:changed');
+      return p;
+    },
+    'colour.removeProfile': (id) => {
+      const i = profiles.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      profiles.splice(i, 1);
+      if (settings['print.colourProfile'] === id) {
+        api['settings.setMany']({ 'print.colourProfile': '', ...(settings['print.colourMode'] === 'profile' ? { 'print.colourMode': 'off', 'print.colourPreset': 'off' } : {}) });
+      }
+      emit('profiles:changed');
+      return true;
+    },
+    'colour.applyPreset': (id) => {
+      const preset = PRESETS.find((p) => p.id === id);
+      if (!preset) throw new Error('Unknown preset');
+      api['settings.setMany'](presetSettings(preset));
+    },
+    'colour.softproof': async (o = {}) => {
+      await wait(180);
+      const mode = settings['print.colourMode'];
+      const dark = o.raw ? 0 : mode === 'profile' ? 0.12 : mode === 'trim' ? 0.05 : 0;
+      const grey = (i, n) => { const v = Math.round((i / (n - 1)) * 255 * (1 - dark * (1 - i / (n - 1)))); return `rgb(${v},${v},${v})`; };
+      const cols = ['#ff0000', '#00ff00', '#0000ff', '#00ffff', '#ff00ff', '#ffff00'].map((c) => (o.raw ? c : `color-mix(in srgb, ${c} ${100 - dark * 60}%, #888)`));
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/>${Array.from({ length: 21 }, (_, i) => `<rect x="${20 + i * 40}" y="30" width="40" height="120" fill="${grey(i, 21)}"/>`).join('')}${cols.map((c, i) => `<rect x="${20 + i * 140}" y="190" width="130" height="150" fill="${c}"/>`).join('')}<rect x="20" y="380" width="840" height="80" fill="url(#g)"/><defs><linearGradient id="g"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs></svg>`;
+      return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), width: 900, height: 600, mode: o.raw ? 'off' : mode === 'profile' ? 'profile' : 'tone-only', note: !o.raw && mode !== 'profile' ? 'No printer profile is selected, so only the tone trim is shown.' : null, intent: settings['print.colourIntent'], simulatePaper: !!o.simulatePaper, source: o.chart || !o.photoId ? 'chart' : 'photo' };
+    },
+    'colour.check': async (ids) => {
+      await wait(200);
+      const walls = [[255, 255, 255], [243, 243, 243], [226, 226, 226], [160, 200, 240]];
+      const photosOut = ids.map((id, i) => {
+        const p = photos.get(id);
+        const w = walls[i % walls.length];
+        const low = Math.min(...w);
+        const coloured = Math.max(...w) - low > 24;
+        const verdict = coloured ? 'coloured' : low >= 250 ? 'ok' : low >= 235 ? 'tint' : 'grey';
+        const message = { ok: 'The background prints as paper white.', tint: `The background is ${low}/255: it prints as a faint grey-ish tone against the paper, not as paper white.`, grey: `The background is ${low}/255: it prints noticeably grey. Check the exposure or the background colour.`, coloured: 'A coloured background: not judged against paper white.' }[verdict];
+        return { id, name: p?.customer || p?.name || id, regular: false, verdict, message, background: w, printedBackground: null, colourApplied: false, whiteSendsAs: [255, 255, 255] };
+      });
+      return { photos: photosOut, problems: photosOut.filter((p) => p.verdict === 'tint' || p.verdict === 'grey').length };
+    },
+    'colour.testSheet': async (o = {}) => ({ path: `C:\\Users\\Studio\\Documents\\colour-test-sheet.${o.format === 'png' ? 'png' : 'pdf'}`, colour: { mode: settings['print.colourMode'] }, paper: { id: o.paperId } }),
     'batch.jobs': () => jobs.map(({ slow, ...j }) => ({ ...j, items: j.items.map((i) => ({ ...i })) })),
     'batch.summary': summary,
     'batch.pause': (jobId) => {

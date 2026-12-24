@@ -35,6 +35,7 @@ let state = {
   jobs: [],
   models: [], // background-removal models
   matting: [], // optional add-ons (fine-hair matting), see shared/model-roles.js
+  profiles: [], // imported printer colour profiles (ICC), see electron/services/profiles.js
   sync: { provider: 'none', configured: false, syncing: false, pending: 0 },
   engine: { state: 'starting', info: null },
   update: null, // updater status from the main process (see electron/services/updater.js)

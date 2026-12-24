@@ -16,7 +16,7 @@ a = Analysis(
     pathex=["."],
     binaries=binaries,
     datas=[("assets/face_yunet.onnx", "assets")],
-    hiddenimports=["pillow_heif", "psutil"],
+    hiddenimports=["pillow_heif", "psutil", "PIL.ImageCms"],  # ImageCms = print colour (LittleCMS)
     excludes=[
         "tkinter", "matplotlib", "scipy", "pandas", "IPython", "notebook",
         "pytest", "setuptools", "pip", "torch", "tensorflow",
