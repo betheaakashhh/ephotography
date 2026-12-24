@@ -34,6 +34,7 @@ export async function boot() {
       sync: b.sync,
       engine: b.engine,
       ...modelState(b.models),
+      profiles: b.profiles || [],
       update: b.update || null,
       logs: b.logs || [],
       ...photoState(photos),
@@ -141,6 +142,7 @@ function wireEvents() {
   on('import:progress', (p) => setState({ importing: p.done >= p.total ? null : p }));
   on('sheet:progress', (p) => setState({ sheetProgress: { ...getState().sheetProgress, [p.id]: p.pct } }));
   on('specs:changed', async () => setState({ specs: await invoke('specs.list') }));
+  on('profiles:changed', async () => setState({ profiles: await invoke('colour.profiles') }));
   on('settings:changed', ({ key, value }) => {
     const settings = { ...getState().settings, [key]: value };
     setState({ settings });
@@ -455,6 +457,11 @@ export async function syncNow() {
 export function openSettings(query = '') {
   openTab({ type: 'settings' }, { pinned: true });
   setState({ settingsQuery: query });
+}
+
+/** The Print colour tab (printer profile, tone trim, soft-proof, test sheet, paper-white check). */
+export function openColour() {
+  openTab({ type: 'colour' }, { pinned: true });
 }
 
 export async function retryGpu(model) {

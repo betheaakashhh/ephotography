@@ -94,6 +94,15 @@ Apply          main: developGeometry() ─▶ one 3x3 matrix M + output size
 
 `print.js` prints through Electron's `webContents.print` using an HTML page sized in mm, `margins: none`, `scaleFactor: 100` and `pageSize` set to the paper in microns. It applies the user's calibration (scale % and X/Y offset) as a CSS transform.
 
+### Print colour (colour.py, 2.6.0)
+
+Everything above is plain sRGB, and the sheet the library keeps and the **Print** button prints stays that way: the Windows driver does the colour for it. Colour handling is an optional step on the *export* path only. User-facing description: [PRINT-COLOUR.md](PRINT-COLOUR.md).
+
+- **Engine.** `sheet.render` takes an optional `colour` (`{profile, intent, bpc, adjust}`). With `null` or absent the output is byte-identical to 2.5.1 (PDF timestamps aside). Per page: tone trim in sRGB (black and white never move) → LittleCMS transform sRGB v2 → the printer's RGB profile (Pillow `ImageCms`, transforms cached by the profile file's path, size and modification time) → the profile is embedded. `{adjust: {}}` without a profile only tags the page with an sRGB v2 profile (`icc.py` writes it: Pillow's built-in sRGB is ICC v4, and v2 is the most widely supported version). JPEG and PNG take `icc_profile`; Pillow's PDF writer drops profiles and labels pages DeviceRGB, so `pdfout.py` writes a minimal PDF (one DCT image per page, `/ICCBased`, exact MediaBox, no timestamps). `colour.inspect` accepts only RGB printer/monitor/space profiles (not CMYK, Lab, grey, input classes) of at most 32 MB.
+- **Main process.** `ProfileStore` copies a checked profile into `<userData>/profiles/<id>.icc` (id = start of its SHA-256) with a manifest. `Library.sheetColour` turns the settings into the engine dictionary (`shared/print-colour.js`) or says why not (no profile chosen, profile file gone, **ID lock**); `renderSheetColour` renders a converted copy into a scratch folder that the export copies from and deletes. `ColourService` makes the soft-proof picture, the A/B test sheet (`colour_test.py`) and the paper-white check, all in scratch files.
+- **ID lock.** A size has `purpose`: `'photo'` or (default, including every built-in size and every custom size saved before 2.6.0) `'id'`. A sheet with any non-`photo` size gets no colour dictionary at all.
+- **Settings.** `print.colour*` keys (hidden from the settings list; the Print colour tab owns them). Choosing a preset writes every one of them.
+
 ## Data
 
 The library folder (default: the app's data folder, configurable) holds:

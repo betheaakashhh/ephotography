@@ -128,6 +128,9 @@ export const COMMANDS = [
   { id: 'cloud.setup', title: 'Cloud Setup Guide…', category: 'Cloud', run: () => A.openCloudSetup() },
 
   // ---------------------------------------------------------------- engine
+  // ----------------------------------------------------------------- print colour
+  { id: 'colour.open', title: 'Printer Colour…', category: 'Print', run: () => A.openColour() },
+
   { id: 'models.open', title: 'Manage AI Models', category: 'AI', run: () => A.openTab({ type: 'models' }, { pinned: true }) },
   { id: 'engine.restart', title: 'Restart Processing Engine', category: 'AI', run: () => A.restartEngine() },
   { id: 'logs.open', title: 'Open Log Folder', category: 'Help', run: () => invoke('shell.openLogs') },

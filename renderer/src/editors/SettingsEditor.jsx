@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { SETTINGS_CATEGORIES, SETTINGS_SCHEMA } from '../../../shared/settings-schema.js';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
-import { Checkbox, ColorField, IconButton, Select, TextInput } from '../components/controls.jsx';
+import { Badge, Checkbox, ColorField, IconButton, Select, TextInput, ToggleRow } from '../components/controls.jsx';
 import { VscAdd, VscDiscard, VscFolderOpened, VscKey, VscSearch, VscTrash } from '../icons.jsx';
 import { setState, useStore } from '../store.js';
 
@@ -34,6 +34,7 @@ export function SettingsEditor() {
     const q = query.trim().toLowerCase();
     const modified = q === '@modified';
     return SETTINGS_SCHEMA.filter((s) => {
+      if (s.hidden) return false;
       if (s.when && !Object.entries(s.when).every(([k, v]) => settings[k] === v)) return false;
       if (modified) return JSON.stringify(settings[s.key]) !== JSON.stringify(DEFAULTS[s.key]);
       if (!q) return true;
@@ -195,7 +196,7 @@ function SpecManager() {
     const w = Number(form.widthMm);
     const h = Number(form.heightMm);
     if (!form.name?.trim() || !(w > 5 && w < 300) || !(h > 5 && h < 300)) return A.toast('error', 'Enter a name and a size between 5 and 300 mm');
-    await invoke('specs.save', { id: form.id, name: form.name.trim(), widthMm: w, heightMm: h, headRatio: Number(form.headRatio) / 100, topRatio: Number(form.topRatio) / 100, background: form.background || '#FFFFFF', straighten: true });
+    await invoke('specs.save', { id: form.id, name: form.name.trim(), widthMm: w, heightMm: h, headRatio: Number(form.headRatio) / 100, topRatio: Number(form.topRatio) / 100, background: form.background || '#FFFFFF', straighten: true, purpose: form.purpose === 'photo' ? 'photo' : 'id' });
     setForm(null);
     A.toast('success', 'Photo size saved');
   };
@@ -218,7 +219,7 @@ function SpecManager() {
             {specs.map((s) => (
               <tr key={s.id}>
                 <td>
-                  {s.name} <span className="subtle">{s.group}</span>
+                  {s.name} <span className="subtle">{s.group}</span> {s.purpose === 'photo' && <Badge tone="cyan" title="A regular photo: the print colour settings can apply">Regular photo</Badge>}
                 </td>
                 <td className="mono">
                   {s.widthMm}×{s.heightMm} mm
@@ -262,6 +263,11 @@ function SpecManager() {
             <div className="field">
               <label>Background</label>
               <ColorField value={form.background || '#FFFFFF'} onChange={(c) => setForm({ ...form, background: c })} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <ToggleRow checked={form.purpose === 'photo'} onChange={(v) => setForm({ ...form, purpose: v ? 'photo' : 'id' })} help="Turn on for a regular photo (a wallet print, a gift photo). Only regular photos can use Print colour. Leave it off for ID, passport and visa photos: those are never colour-adjusted.">
+                Regular photo (not an ID or passport photo)
+              </ToggleRow>
             </div>
             <div className="row" style={{ alignSelf: 'end' }}>
               <button type="button" className="btn" onClick={() => setForm(null)}>

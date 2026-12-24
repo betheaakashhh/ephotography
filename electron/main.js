@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildApi } from './ipc.js';
 import { BatchQueue } from './services/batch.js';
+import { ColourService } from './services/colour.js';
 import { openDatabase } from './services/db.js';
 import { createEngine } from './services/engine.js';
 import { Library } from './services/library.js';
@@ -18,6 +19,7 @@ import { Logger } from './services/logger.js';
 import { ModelManager } from './services/models.js';
 import { LibraryPaths } from './services/paths.js';
 import { PrintService } from './services/print.js';
+import { ProfileStore } from './services/profiles.js';
 import { Settings } from './services/settings.js';
 import { SyncManager } from './services/sync/index.js';
 import { consumeVersionChange, resolveUpdateRepo, UpdateService } from './services/updater.js';
@@ -96,7 +98,10 @@ async function bootstrapServices() {
         (lighter && cores && cores <= 4 ? ' For faster results on this PC, try BiRefNet Lite in AI Models.' : ''),
     });
   });
-  const library = new Library({ db, paths, engine, settings, models, specs: specsFile.specs, papers: papers.papers, bus, log });
+  // Printer colour profiles (ICC) imported by the user live next to the settings, not in the library folder.
+  const profiles = new ProfileStore({ dir: path.join(userData, 'profiles'), engine, bus, log });
+  const library = new Library({ db, paths, engine, settings, models, profiles, specs: specsFile.specs, papers: papers.papers, bus, log });
+  const colour = new ColourService({ engine, settings, profiles, library, paths, papers: papers.papers, log });
   const batch = new BatchQueue({ db, library, settings, bus, log });
   const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
   const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
@@ -118,7 +123,7 @@ async function bootstrapServices() {
     fetchImpl: (url, init) => net.fetch(url, init),
   });
 
-  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, updater, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
+  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, updater, profiles, colour, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
   ctx.configureEngine = configureEngine;
   ctx.restartEngine = async () => {
     await engine.stop();
@@ -127,7 +132,7 @@ async function bootstrapServices() {
   };
 
   settings.on('change', (key, value) => send('settings:changed', { key, value }));
-  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'update:state']) {
+  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'profiles:changed', 'update:state']) {
     bus.on(ev, (payload) => send(ev, payload));
   }
   return ctx;
