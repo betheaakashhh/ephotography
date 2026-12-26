@@ -7,10 +7,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { allModels } from '../../shared/model-roles.js';
+import { abortable } from './fsutil.js';
 
 export class ModelManager {
-  constructor({ dir, registry, engine, bus, fetchImpl, log, settings }) {
-    Object.assign(this, { dir, registry, engine, bus, log, settings });
+  constructor({ dir, registry, engine, bus, fetchImpl, log, settings, stallMs = 60_000 }) {
+    Object.assign(this, { dir, registry, engine, bus, log, settings, stallMs });
     this.fetch = fetchImpl || globalThis.fetch;
     this.active = new Map(); // id -> { ctrl, received, total, speed }
     fs.mkdirSync(dir, { recursive: true });
@@ -131,35 +132,19 @@ export class ModelManager {
     this.active.set(id, state);
     const part = `${this.file(m)}.part`;
     this._emit();
+    // a connection can go quiet without ever closing: give up then, keeping the partial file to resume from
+    let idle = null;
+    let stalled = false;
+    const alive = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        stalled = true;
+        ctrl.abort();
+      }, this.stallMs);
+    };
     try {
-      let start = 0;
-      try {
-        start = fs.statSync(part).size;
-      } catch {
-        start = 0;
-      }
-      const headers = start ? { Range: `bytes=${start}-` } : {};
-      const res = await this.fetch(m.url, { headers, signal: ctrl.signal, redirect: 'follow' });
-      if (!(res.status === 200 || res.status === 206)) throw new Error(`Download failed: HTTP ${res.status}`);
-      if (res.status === 200) start = 0; // server ignored Range
-      const len = Number(res.headers.get('content-length') || 0);
-      state.total = start + len;
-      state.received = start;
-      const out = fs.createWriteStream(part, { flags: start ? 'a' : 'w' });
-      let lastT = Date.now();
-      let lastB = start;
-      const body = Readable.fromWeb(res.body);
-      body.on('data', (chunk) => {
-        state.received += chunk.length;
-        const t = Date.now();
-        if (t - lastT > 500) {
-          state.speed = ((state.received - lastB) * 1000) / (t - lastT);
-          lastT = t;
-          lastB = state.received;
-          this._emit();
-        }
-      });
-      await pipeline(body, out);
+      await this._fetchTo(m, part, state, alive);
+      clearTimeout(idle);
       if (m.sha256) {
         const got = await sha256File(part);
         if (got !== m.sha256) {
@@ -170,7 +155,8 @@ export class ModelManager {
       fs.renameSync(part, this.file(m));
       await this.verify(id);
       this.bus.emit('notify', { level: 'info', message: `${m.name} installed` });
-    } catch (e) {
+    } catch (err) {
+      const e = stalled ? new Error('The download stalled - press Download again to resume') : err;
       if (e.name === 'AbortError') this.log?.info?.(`Download of ${id} paused`);
       else {
         this.log?.error?.(`Model download failed: ${e.message}`);
@@ -178,8 +164,53 @@ export class ModelManager {
         throw e;
       }
     } finally {
+      clearTimeout(idle);
       this.active.delete(id);
       this._emit();
+    }
+  }
+
+  // Download, or resume, into `part`.
+  async _fetchTo(m, part, state, alive) {
+    const { signal } = state.ctrl;
+    for (let attempt = 1; ; attempt++) {
+      let start = 0;
+      try {
+        start = fs.statSync(part).size;
+      } catch {
+        start = 0;
+      }
+      alive();
+      const headers = start ? { Range: `bytes=${start}-` } : {};
+      const res = await abortable(this.fetch(m.url, { headers, signal, redirect: 'follow' }), signal);
+      if (res.status === 416 && start && attempt === 1) {
+        // Nothing left to request: either the file is complete (the app closed before installing it) or it is junk.
+        res.body?.cancel?.().catch(() => {});
+        if (m.sha256 && (await sha256File(part)) === m.sha256) return;
+        fs.rmSync(part, { force: true });
+        continue;
+      }
+      if (!(res.status === 200 || res.status === 206)) throw new Error(`Download failed: HTTP ${res.status}`);
+      if (res.status === 200) start = 0; // server ignored Range
+      state.total = start + Number(res.headers.get('content-length') || 0);
+      state.received = start;
+      const out = fs.createWriteStream(part, { flags: start ? 'a' : 'w' });
+      let lastT = Date.now();
+      let lastB = start;
+      const body = Readable.fromWeb(res.body);
+      body.on('data', (chunk) => {
+        alive();
+        state.received += chunk.length;
+        const t = Date.now();
+        if (t - lastT > 500) {
+          state.speed = ((state.received - lastB) * 1000) / (t - lastT);
+          lastT = t;
+          lastB = state.received;
+          this._emit();
+        }
+      });
+      await pipeline(body, out, { signal });
+      return;
     }
   }
 
