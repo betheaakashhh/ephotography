@@ -8,7 +8,7 @@ import { developGeometry, isIdentityDevelop, normalizeDevelop, PROXY_MAX_SIDE } 
 import { layoutSheet } from '../../shared/layout.js';
 import { colourConfig, colourLock, describeColour } from '../../shared/print-colour.js';
 import { parseJson } from './db.js';
-import { renameReplace } from './fsutil.js';
+import { copyFileAtomic, renameReplace } from './fsutil.js';
 
 export const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif']);
 const now = () => Date.now();
@@ -286,10 +286,8 @@ export class Library {
         const info = await this.engine.call('image.inspect', { input: file, thumb: path.join(dir, 'thumb.jpg'), size: 320 });
         const ext = path.extname(file).toLowerCase().replace('.jpeg', '.jpg');
         const dest = this.paths.original(info.hash, ext);
-        if (!fs.existsSync(dest)) {
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          fs.copyFileSync(file, dest);
-        }
+        // a different size is a copy that was cut short earlier: importing the file again repairs it
+        if (!fs.existsSync(dest) || fs.statSync(dest).size !== fs.statSync(file).size) copyFileAtomic(file, dest);
         const t = now() + i; // keep import order stable
         this.db.run(
           `INSERT INTO photos (id,folder_id,name,original_hash,original_ext,width,height,status,created_at,updated_at)
