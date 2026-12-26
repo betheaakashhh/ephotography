@@ -30,7 +30,7 @@ const engineCmd = engineCommand({ isPackaged: false, appRoot: root });
 const engine = new EngineClient({ ...engineCmd, restart: false });
 const stacks = []; // every stack opened by a test, so the databases can be closed before the temp folder is removed
 const quietLog = { info() {}, warn() {}, error() {}, engine() {} };
-const noModels = { resolve: () => null, list: () => [] };
+const noModels = { resolve: () => null, resolveMatting: () => null, fallbacks: () => [], list: () => [] };
 
 async function makeStack(name, models = noModels) {
   const dir = path.join(tmp, name);
