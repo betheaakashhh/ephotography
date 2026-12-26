@@ -210,6 +210,8 @@ export class BatchQueue {
       this.running = false;
       this._emit();
     }
+    // Photos added while the last composes were finishing: kick() ignored them because the loop was still running.
+    if (!this.globalPause && this._next()) this.kick();
   }
 
   _finishJobIfDone(jobId) {
