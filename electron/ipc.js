@@ -115,7 +115,8 @@ export function buildApi(ctx) {
       let s = library.sheet(id);
       const info = library.sheetColour(s);
       if (info.error) throw new Error(info.error);
-      if (!info.cfg && !s.files?.pdf) s = await library.renderSheet(id);
+      if (!info.cfg) s = await library.ensureSheet(id);
+      if (!info.cfg && !s.files.pdf) s = await library.renderSheet(id);
       const dest = await saveDialog('Save print sheet as PDF', `${safeName(s.name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!dest) return null;
       if (info.cfg) {
@@ -134,7 +135,7 @@ export function buildApi(ctx) {
       let s = library.sheet(id);
       const info = library.sheetColour(s);
       if (info.error) throw new Error(info.error);
-      if (!info.cfg && !s.files?.pages?.length) s = await library.renderSheet(id);
+      if (!info.cfg) s = await library.ensureSheet(id);
       const dest = await saveDialog('Save print sheet as JPEG', `${safeName(s.name)}.jpg`, [{ name: 'JPEG', extensions: ['jpg'] }]);
       if (!dest) return null;
       const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : dest.replace(/\.jpg$/i, `_p${i + 1}.jpg`)));
@@ -219,7 +220,14 @@ export function buildApi(ctx) {
     'sync.status': () => sync.status(),
     'sync.now': () => sync.sync(),
     'sync.test': () => sync.test(),
-    'sync.share': (entity, id) => sync.shareLink(entity, id),
+    'sync.share': async (entity, id) => {
+      // share what the sheet or photo looks like now, not an older render
+      if (entity === 'sheets') {
+        const s = await library.ensureSheet(id);
+        if (!s.files.pdf) await library.renderSheet(id);
+      } else if (library.photo(id)?.status === 'done') await library.ensureFinal(id, settings.get('print.dpi'));
+      return sync.shareLink(entity, id);
+    },
     'sync.cleanup': () => sync.cleanup(),
     'sync.detect': (force) => sync.detect(!!force),
 
