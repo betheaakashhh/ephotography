@@ -409,7 +409,12 @@ export class Library {
    * Save an image-editor edit: render it at full size into edited.jpg (or remove it when the edit
    * is empty). Returns whether background removal has to run again.
    */
-  async applyDevelop(id, develop, { onProgress } = {}) {
+  applyDevelop(id, develop, opts) {
+    // one at a time, so the edited.jpg on disk and the saved settings always come from the same call
+    return this._serial(`develop:${id}`, () => this._applyDevelop(id, develop, opts));
+  }
+
+  async _applyDevelop(id, develop, { onProgress } = {}) {
     const r = this._row(id);
     const d = normalizeDevelop(develop);
     const edited = this.paths.photoFile(id, 'edited.jpg');
@@ -436,7 +441,8 @@ export class Library {
         { onProgress },
       );
     }
-    const stored = parseJson(r.edit_json, {});
+    // read again: the photo may have been edited while the engine was rendering
+    const stored = parseJson(this._row(id).edit_json, {});
     this.db.run('UPDATE photos SET edit_json=@e, updated_at=@t WHERE id=@id', { id, e: { ...stored, develop: isIdentityDevelop(d) ? undefined : d }, t: now() });
     this._invalidateFinal(id);
     if (r.status !== 'done') {
