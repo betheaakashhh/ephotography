@@ -295,9 +295,10 @@ app.on('before-quit', async (e) => {
   e.preventDefault();
   quitting = true;
   try {
+    ctx.batch.shutdown();
     ctx.sync.dispose();
     ctx.updater?.dispose();
-    await Promise.race([ctx.engine.stop(), new Promise((r) => setTimeout(r, 3000))]);
+    await Promise.race([ctx.engine.dispose(), new Promise((r) => setTimeout(r, 3000))]);
     ctx.db.close();
   } finally {
     app.quit();

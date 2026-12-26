@@ -26,10 +26,18 @@ export class EngineClient extends EventEmitter {
     this.state = 'stopped'; // stopped | starting | ready | crashed
     this.restarts = 0;
     this.stopping = false;
+    this.restartTimer = null;
+    this.disposed = false; // set on app quit: nothing may start the engine again
   }
 
   start() {
+    if (this.disposed) {
+      const refused = Promise.reject(new EngineError('The engine has been shut down', 'stopped'));
+      refused.catch(() => {});
+      return refused;
+    }
     if (this.ready) return this.ready;
+    clearTimeout(this.restartTimer);
     this.stopping = false;
     this.state = 'starting';
     this.emit('state', this.state);
@@ -45,6 +53,8 @@ export class EngineClient extends EventEmitter {
     // engine is ready, and a later 'error' (a failed kill(), for example) with no listener is an uncaught exception
     // in the main process.
     proc.on('error', (err) => this.opts.log?.(`Engine process error: ${err.message}`));
+    // Writing to a dying engine fails asynchronously (EPIPE). Without a listener that crashes the main process.
+    proc.stdin.on('error', (err) => this.opts.log?.(`Engine pipe error: ${err.message}`));
     this.ready = new Promise((resolve, reject) => {
       const startupTimeout = this.opts.startupTimeout ?? 120000;
       const startedAt = Date.now();
@@ -126,7 +136,7 @@ export class EngineClient extends EventEmitter {
       this.emit('state', this.state, { code, signal });
       if (this.opts.restart && this.restarts < 5) {
         this.restarts += 1;
-        setTimeout(() => this.start(), 500 * this.restarts);
+        this.restartTimer = setTimeout(() => this.start().catch(() => {}), 500 * this.restarts);
       }
     });
     return this.ready;
@@ -169,6 +179,8 @@ export class EngineClient extends EventEmitter {
     let cancel = () => {};
     const promise = (async () => {
       await this.start();
+      // an 'abort' listener added after the fact never fires, so check first
+      if (opts.signal?.aborted) throw new EngineError(`${method} cancelled`, -32800);
       return new Promise((resolve, reject) => {
         let timer;
         const done = (fn) => (v) => {
@@ -185,7 +197,12 @@ export class EngineClient extends EventEmitter {
         }
         cancel = () => this._send({ jsonrpc: '2.0', method: '$/cancel', params: { id } });
         opts.signal?.addEventListener('abort', cancel, { once: true });
-        this._send({ jsonrpc: '2.0', id, method, params });
+        if (!this._send({ jsonrpc: '2.0', id, method, params })) {
+          // nobody will ever answer a request that was not sent
+          this.pending.delete(id);
+          clearTimeout(timer);
+          reject(new EngineError(`${method}: the engine is not running`, 'exit'));
+        }
       });
     })();
     promise.id = id;
@@ -194,19 +211,30 @@ export class EngineClient extends EventEmitter {
   }
 
   _send(obj) {
-    if (!this.proc?.stdin?.writable) return;
+    if (!this.proc?.stdin?.writable) return false;
     this.proc.stdin.write(JSON.stringify(obj) + '\n');
+    return true;
   }
 
   async stop() {
     this.stopping = true;
+    clearTimeout(this.restartTimer); // a crash just before stop() must not bring the engine back
     if (!this.proc) return;
     const proc = this.proc;
-    const exited = new Promise((r) => proc.once('exit', r));
+    const exited = new Promise((r) => {
+      proc.once('exit', r);
+      proc.once('error', r); // a process that never spawned emits no 'exit'
+    });
     this._send({ jsonrpc: '2.0', id: this.nextId++, method: 'engine.shutdown', params: {} });
     proc.stdin.end();
     const t = setTimeout(() => proc.kill(), 3000);
     await exited;
     clearTimeout(t);
+  }
+
+  /** Final shutdown (the app is quitting): stop, and refuse every later start. */
+  dispose() {
+    this.disposed = true;
+    return this.stop();
   }
 }
