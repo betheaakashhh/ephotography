@@ -145,7 +145,8 @@ export function buildApi(ctx) {
       if (!info.cfg) s = await library.ensureSheet(id);
       const dest = await saveDialog('Save print sheet as JPEG', `${safeName(s.name)}.jpg`, [{ name: 'JPEG', extensions: ['jpg'] }]);
       if (!dest) return null;
-      const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : dest.replace(/\.jpg$/i, `_p${i + 1}.jpg`)));
+      const { dir, name, ext } = path.parse(dest); // any extension (.jpeg too) must give each page its own name
+      const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : path.join(dir, `${name}_p${i + 1}${ext || '.jpg'}`)));
       if (info.cfg) {
         const r = await library.renderSheetColour(id, 'jpg', { onProgress: (p) => ctx.bus.emit('sheet:progress', { id, ...p }) });
         try {
