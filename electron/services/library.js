@@ -185,11 +185,18 @@ export class Library {
   }
 
   // --------------------------------------------------------------- photos
-  photoDto(r) {
+  photoDto(r, specs = this.allSpecs()) {
     if (!r) return null;
     const v = r.updated_at;
     const dir = `photos/${r.id}`;
-    const has = (f) => fs.existsSync(this.paths.photoFile(r.id, f));
+    // one folder listing per photo instead of a file check per picture
+    let files = [];
+    try {
+      files = fs.readdirSync(this.paths.photoDir(r.id));
+    } catch {
+      /* nothing made for this photo yet */
+    }
+    const has = (f) => files.includes(f);
     const url = (rel) => `ephoto://lib/${rel}?v=${v}`;
     const result = parseJson(r.result_json);
     return {
@@ -206,7 +213,7 @@ export class Library {
       model: r.model,
       hash: r.original_hash,
       result,
-      edit: this.editFor(r),
+      edit: this.editFor(r, specs),
       cloud: !!r.cloud,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -222,10 +229,10 @@ export class Library {
     };
   }
 
-  editFor(r) {
+  editFor(r, specs = this.allSpecs()) {
     const stored = parseJson(r.edit_json, {});
     const specId = stored.specId || this.settings.get('photo.defaultSpec');
-    const spec = this.spec(specId);
+    const spec = specs.find((s) => s.id === specId) || this.specs[0];
     return {
       specId: spec.id,
       background: stored.background || { type: 'solid', color: this.settings.get('photo.defaultBackground') || spec.background || '#FFFFFF' },
@@ -243,7 +250,8 @@ export class Library {
     };
   }
 
-  photos({ folderId = undefined, search = '', status = '', limit = 2000 } = {}) {
+  photos({ folderId = undefined, search = '', status = '', limit = -1 } = {}) {
+    // limit -1 = everything: the app filters on screen, so a cut-off list would hide photos
     const where = ['deleted=0'];
     const p = { limit };
     if (folderId !== undefined) {
@@ -261,7 +269,8 @@ export class Library {
       where.push('status=@status');
       p.status = status;
     }
-    return this.db.all(`SELECT * FROM photos WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT @limit`, p).map((r) => this.photoDto(r));
+    const specs = this.allSpecs(); // once for the whole list, not once per photo
+    return this.db.all(`SELECT * FROM photos WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT @limit`, p).map((r) => this.photoDto(r, specs));
   }
 
   photo(id) {
