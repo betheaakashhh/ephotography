@@ -116,13 +116,37 @@ export class Library {
     return rows.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, color: r.color, cloud: !!r.cloud, photoCount: r.photo_count, createdAt: r.created_at, updatedAt: r.updated_at }));
   }
 
+  _folderCloud(id) {
+    return !!this.db.get('SELECT cloud FROM folders WHERE id=@id', { id })?.cloud;
+  }
+
+  /** A folder and everything under it. Ends even if a sync has merged two moves into a loop. */
+  _folderTree(id) {
+    const ids = new Set([id]);
+    for (const p of ids) for (const r of this.db.all('SELECT id FROM folders WHERE parent_id=@p AND deleted=0', { p })) ids.add(r.id);
+    return [...ids];
+  }
+
+  // "Available in cloud" covers the whole tree under the folder
+  _setTreeCloud(id, on) {
+    const t = now();
+    this.db.tx(() => {
+      for (const f of this._folderTree(id)) {
+        this.db.run('UPDATE folders SET cloud=@on, updated_at=@t WHERE id=@f', { f, on, t });
+        this.db.run('UPDATE photos SET cloud=@on, updated_at=@t WHERE folder_id=@f AND deleted=0', { f, on, t });
+      }
+    });
+    this.bus.emit('sync:dirty');
+  }
+
   createFolder(name, parentId = null) {
     const id = newId();
     const t = now();
-    this.db.run('INSERT INTO folders (id,name,parent_id,created_at,updated_at) VALUES (@id,@name,@parentId,@t,@t)', {
+    this.db.run('INSERT INTO folders (id,name,parent_id,cloud,created_at,updated_at) VALUES (@id,@name,@parentId,@cloud,@t,@t)', {
       id,
       name: String(name || 'New folder').slice(0, 120),
       parentId,
+      cloud: parentId && this._folderCloud(parentId) ? 1 : 0, // inside a cloud folder = a cloud folder
       t,
     });
     this._changed();
@@ -136,16 +160,15 @@ export class Library {
 
   moveFolder(id, parentId) {
     if (id === parentId) return;
+    if (parentId && this._folderTree(id).includes(parentId)) throw new Error('A folder cannot be moved into one of its own sub-folders');
     this.db.run('UPDATE folders SET parent_id=@parentId, updated_at=@t WHERE id=@id', { id, parentId, t: now() });
+    if (parentId && this._folderCloud(parentId)) this._setTreeCloud(id, true);
     this._changed();
   }
 
   deleteFolder(id) {
     // deletes sub-folders and their photos too
-    const ids = [id];
-    for (let i = 0; i < ids.length; i++) {
-      for (const r of this.db.all('SELECT id FROM folders WHERE parent_id=@p AND deleted=0', { p: ids[i] })) ids.push(r.id);
-    }
+    const ids = this._folderTree(id);
     const photoIds = [];
     for (const fid of ids) for (const r of this.db.all('SELECT id FROM photos WHERE folder_id=@f AND deleted=0', { f: fid })) photoIds.push(r.id);
     this.deletePhotos(photoIds);
@@ -157,11 +180,8 @@ export class Library {
   }
 
   setFolderCloud(id, on) {
-    this.db.run('UPDATE folders SET cloud=@on, updated_at=@t WHERE id=@id', { id, on, t: now() });
-    // photos inherit availability so they sync with the folder
-    this.db.run('UPDATE photos SET cloud=@on, updated_at=@t WHERE folder_id=@id AND deleted=0', { id, on, t: now() });
+    this._setTreeCloud(id, on);
     this._changed();
-    this.bus.emit('sync:dirty');
   }
 
   // --------------------------------------------------------------- photos
@@ -326,10 +346,16 @@ export class Library {
 
   movePhotos(ids, folderId) {
     const t = now();
+    // moved into a cloud folder = available in cloud. Moving out keeps the flag, so no cloud copy is removed.
+    const cloud = !!folderId && this._folderCloud(folderId);
     this.db.tx(() => {
-      for (const id of ids) this.db.run('UPDATE photos SET folder_id=@folderId, updated_at=@t WHERE id=@id', { id, folderId, t });
+      for (const id of ids) {
+        this.db.run('UPDATE photos SET folder_id=@folderId, updated_at=@t WHERE id=@id', { id, folderId, t });
+        if (cloud) this.db.run('UPDATE photos SET cloud=1 WHERE id=@id', { id });
+      }
     });
     this._changed();
+    if (cloud) this.bus.emit('sync:dirty');
   }
 
   deletePhotos(ids) {
