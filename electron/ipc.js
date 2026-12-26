@@ -8,9 +8,13 @@ import { PRESETS } from '../shared/print-colour.js';
 export function buildApi(ctx) {
   const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, profiles, colour, getWindow, restartEngine } = ctx;
   const win = () => getWindow() || BrowserWindow.getFocusedWindow();
+  // files saved for the user in this session: the only ones outside the library that may be shown in the file manager
+  const saved = new Set();
   const saveDialog = async (title, defaultName, filters) => {
     const r = await dialog.showSaveDialog(win(), { title, defaultPath: path.join(app.getPath('documents'), defaultName), filters });
-    return r.canceled ? null : r.filePath;
+    if (r.canceled) return null;
+    saved.add(path.resolve(r.filePath));
+    return r.filePath;
   };
   // the colour result without the engine dictionary (it holds file paths the renderer has no use for)
   const publicColour = ({ cfg, ...rest } = {}) => rest;
@@ -89,7 +93,10 @@ export function buildApi(ctx) {
     'photos.export': async (id, format = 'jpg') => {
       const p = library.photo(id);
       const dest = await saveDialog('Export print-ready photo', `${safeName(p.name)}_${p.edit.specId}.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
-      return dest ? library.exportPhoto(id, dest, { format }) : null;
+      if (!dest) return null;
+      const r = await library.exportPhoto(id, dest, { format });
+      saved.add(path.resolve(r.path)); // the extension may have been added to what was chosen
+      return r;
     },
     'photos.exportDigital': async (id) => {
       const p = library.photo(id);
@@ -264,8 +271,11 @@ export function buildApi(ctx) {
       const r = await dialog.showOpenDialog(win(), { title, properties: ['openDirectory', 'createDirectory'] });
       return r.canceled ? null : r.filePaths[0];
     },
-    'shell.reveal': (p) => shell.showItemInFolder(paths.abs(p)),
-    'shell.openPath': (p) => shell.openPath(paths.abs(p)),
+    'shell.reveal': (p) => {
+      const file = path.resolve(paths.abs(p));
+      if (!paths.isInside(file) && !saved.has(file)) throw new Error('Only library files and your own exports can be shown');
+      shell.showItemInFolder(file);
+    },
     'shell.openExternal': (url) => {
       if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened');
       return shell.openExternal(url);

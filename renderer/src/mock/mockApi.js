@@ -817,7 +817,6 @@ export function createMockApi() {
     'dialog.importImages': () => ['C:\\Photos\\IMG_3001.jpg', 'C:\\Photos\\IMG_3002.jpg', 'C:\\Photos\\IMG_3003.jpg'],
     'dialog.pickFolder': () => 'C:\\Users\\Studio\\Pictures',
     'shell.reveal': () => true,
-    'shell.openPath': () => true,
     'shell.openExternal': (url) => window.open(url, '_blank', 'noopener'),
     'shell.openLibrary': () => true,
     'shell.openLogs': () => true,
