@@ -489,23 +489,28 @@ export class Library {
     const opts = this.processOptions();
     const modelId = opts.model?.id || 'classic';
     const dir = this.paths.photoDir(id);
+    // the settings that change what photo.process makes of the same picture
+    const optionsKey = JSON.stringify([modelId, opts.matte?.id || null, opts.quality, opts.framing, opts.refine, !!opts.hairPass, opts.adapt]);
     this.db.run("UPDATE photos SET status='processing', error=NULL, updated_at=@t WHERE id=@id", { id, t: now() });
     this._photoChanged(id);
     try {
       let result = null;
       const edited = fs.existsSync(this.paths.photoFile(id, 'edited.jpg'));
       if (!force && !edited) {
-        const twin = this.db.get(
-          `SELECT id, result_json FROM photos WHERE original_hash=@h AND id<>@id AND status='done' AND model=@m AND deleted=0 LIMIT 1`,
+        const twins = this.db.all(
+          `SELECT id, result_json FROM photos WHERE original_hash=@h AND id<>@id AND status='done' AND model=@m AND deleted=0`,
           { h: r.original_hash, id, m: modelId },
         );
-        const twinRes = twin && parseJson(twin.result_json);
-        // a photo cut out with the fine-hair add-on is not the same result as one without it
-        const sameMatte = (twinRes?.matteAsked || null) === (opts.matte?.id || null);
-        if (twinRes && twinRes.quality === opts.quality && sameMatte && fs.existsSync(this.paths.photoFile(twin.id, 'cutout.png'))) {
+        const files = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg'];
+        for (const twin of twins) {
+          const res = parseJson(twin.result_json);
+          // only a cut-out made from the untouched original with the same settings, and not brushed by hand since
+          if (res?.optionsKey !== optionsKey || res.fromEdited || res.manualMask) continue;
+          if (!files.every((f) => fs.existsSync(this.paths.photoFile(twin.id, f)))) continue;
           fs.mkdirSync(dir, { recursive: true });
-          for (const f of ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg']) fs.copyFileSync(this.paths.photoFile(twin.id, f), path.join(dir, f));
-          result = { ...twinRes, reused: twin.id };
+          for (const f of files) fs.copyFileSync(this.paths.photoFile(twin.id, f), path.join(dir, f));
+          result = { ...res, reused: twin.id };
+          break;
         }
       }
       if (!result) {
@@ -530,6 +535,8 @@ export class Library {
         result = await call;
         result.quality = opts.quality;
         result.matteAsked = opts.matte?.id || null;
+        result.optionsKey = optionsKey;
+        result.fromEdited = edited;
       }
       delete result.paths; // paths are derived from the photo id
       this.db.run("UPDATE photos SET status='done', model=@m, result_json=@res, error=NULL, updated_at=@t WHERE id=@id", {
@@ -675,7 +682,8 @@ export class Library {
     fs.writeFileSync(maskPath, pngBuffer);
     await this.engine.call('photo.refineMask', { work: this.paths.photoFile(id, 'work.jpg'), mask: maskPath, outDir: this.paths.photoDir(id) });
     this._invalidateFinal(id);
-    this.db.run('UPDATE photos SET updated_at=@t WHERE id=@id', { id, t: now() });
+    const result = parseJson(this._row(id).result_json);
+    this.db.run('UPDATE photos SET result_json=@res, updated_at=@t WHERE id=@id', { id, res: result && { ...result, manualMask: true }, t: now() });
     this._photoChanged(id);
     return this.photo(id);
   }
