@@ -14,6 +14,7 @@ import { BatchQueue } from './services/batch.js';
 import { ColourService } from './services/colour.js';
 import { openDatabase } from './services/db.js';
 import { createEngine } from './services/engine.js';
+import { isAppUrl } from './services/fsutil.js';
 import { Library } from './services/library.js';
 import { Logger } from './services/logger.js';
 import { ModelManager } from './services/models.js';
@@ -201,11 +202,14 @@ function createWindow() {
     if (/^https:\/\//i.test(url)) shell.openExternal(url); // links in release notes / guides
     return { action: 'deny' };
   });
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const indexFile = path.join(appRoot, 'renderer', 'dist', 'index.html');
+  // the page has the preload API, so it must never be replaced by anything but the app itself
   mainWindow.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('http://localhost') && !url.startsWith('file://')) e.preventDefault();
+    if (!isAppUrl(url, { indexFile, devUrl })) e.preventDefault();
   });
-  if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
-  else mainWindow.loadFile(path.join(appRoot, 'renderer', 'dist', 'index.html'));
+  if (devUrl) mainWindow.loadURL(devUrl);
+  else mainWindow.loadFile(indexFile);
 }
 
 app.on('second-instance', (_e, argv) => {
