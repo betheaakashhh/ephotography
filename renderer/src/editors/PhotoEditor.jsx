@@ -14,6 +14,7 @@ import {
   IcAdjust, IcBrush, IcCompare, IcCrop, IcEraser, IcHead, IcPrint, IcSheet, VscCheck, VscCloud, VscDebugRestart, VscDiscard, VscError, VscExport,
   VscEye, VscInfo, VscLoading, VscMove, VscRefresh, VscScreenFull, VscWand, VscWarning, VscZoomIn,
 } from '../icons.jsx';
+import { createAutosave, flushOnClose } from '../lib/autosave.js';
 import { applyCropTransform, drawChecker, loadImage, renderPhoto } from '../lib/composite.js';
 import { ImageEditor } from './ImageEditor.jsx';
 import { clamp, ms } from '../lib/format.js';
@@ -67,7 +68,22 @@ function PhotoEditorInner({ photo }) {
   const [maskDirty, setMaskDirty] = useState(false);
   const [cropping, setCropping] = useState(false); // embedded crop & rotate of the original
   const dirty = useRef(false);
-  const saveTimer = useRef(null);
+  const latest = useRef(edit); // the edit including changes React has not rendered yet
+  latest.current = edit;
+  // one per editor: the component is keyed by photo, so photo.id never changes under it
+  const [autosave] = useState(() => {
+    const saver = createAutosave(async (next) => {
+      try {
+        await invoke('photos.saveEdit', photo.id, next);
+      } catch (err) {
+        if (!/Photo not found/.test(err.message)) A.toast('error', err.message); // deleted while the save waited
+        throw err;
+      } finally {
+        if (!saver.waiting()) dirty.current = false;
+      }
+    }, 350);
+    return saver;
+  });
   const imgs = useImages(photo);
   const done = photo.status === 'done' && imgs.cutout && imgs.work;
 
@@ -84,20 +100,15 @@ function PhotoEditorInner({ photo }) {
   const update = useCallback(
     (patch) => {
       dirty.current = true;
-      setEdit((e) => {
-        const next = { ...e, ...patch };
-        clearTimeout(saveTimer.current);
-        saveTimer.current = setTimeout(async () => {
-          await invoke('photos.saveEdit', photo.id, next).catch((err) => A.toast('error', err.message));
-          dirty.current = false;
-        }, 350);
-        return next;
-      });
+      latest.current = { ...latest.current, ...patch };
+      setEdit(latest.current);
+      autosave.schedule(latest.current);
     },
-    [photo.id],
+    [autosave],
   );
   const setCrop = (p) => update({ crop: { ...edit.crop, ...p } });
-  useEffect(() => () => clearTimeout(saveTimer.current), []);
+  // closing the tab or the window saves the last change instead of dropping it
+  useEffect(() => flushOnClose(autosave, window), [autosave]);
 
   const runningItem = useMemo(() => {
     for (const j of jobs) for (const it of j.items || []) if (it.photoId === photo.id && (it.status === 'running' || it.status === 'queued')) return it;
@@ -224,7 +235,7 @@ function PhotoEditorInner({ photo }) {
         </div>
         <InfoBar photo={photo} spec={spec} cropRes={cropRes} view={view} maskDirty={maskDirty} />
       </div>
-      <Properties photo={photo} edit={edit} spec={spec} specs={specs} update={update} setCrop={setCrop} cropRes={cropRes} face={face} imgs={imgs} />
+      <Properties photo={photo} edit={edit} spec={spec} specs={specs} update={update} setCrop={setCrop} cropRes={cropRes} face={face} imgs={imgs} flush={autosave.flush} />
     </div>
   );
 }
@@ -774,7 +785,7 @@ function InfoBar({ photo, spec, cropRes, view, maskDirty }) {
 }
 
 // ---------------------------------------------------------- properties
-function Properties({ photo, edit, spec, specs, update, setCrop, cropRes, face }) {
+function Properties({ photo, edit, spec, specs, update, setCrop, cropRes, face, flush }) {
   const backgrounds = useStore((s) => s.backgrounds);
   const bg = edit.background;
   const specGroups = useMemo(() => {
@@ -789,6 +800,7 @@ function Properties({ photo, edit, spec, specs, update, setCrop, cropRes, face }
   const run = async (label, fn) => {
     setBusy(label);
     try {
+      await flush(); // export what is on screen, not the last autosave
       const r = await fn();
       if (r?.path) A.toast('success', `Saved ${r.path.split(/[\\/]/).pop()}${r.kb ? ` · ${r.kb} KB` : ''}`, { actions: [{ label: 'Show in folder', run: () => invoke('shell.reveal', r.path).catch(() => {}) }] });
     } catch (e) {
