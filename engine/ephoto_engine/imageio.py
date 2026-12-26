@@ -2,6 +2,7 @@
 
 * honours EXIF orientation (phone photos are often stored sideways)
 * converts CMYK / 16-bit / palette / grayscale to 8-bit sRGB
+* converts from an embedded ICC profile (iPhone Display P3, camera Adobe RGB) to sRGB
 * optional HEIC/HEIF support when ``pillow-heif`` is installed (iPhone photos)
 * writes JPEGs with DPI metadata and 4:4:4 chroma so print edges stay crisp
 """
@@ -15,7 +16,7 @@ import time
 from typing import Optional, Tuple
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 try:  # optional
     import pillow_heif  # type: ignore
@@ -30,6 +31,28 @@ Image.MAX_IMAGE_PIXELS = 200_000_000  # allow big DSLR files, still guard agains
 SUPPORTED_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"} | ({".heic", ".heif"} if HEIF else set())
 
 
+def _to_srgb(im: Image.Image) -> Image.Image:
+    """``im`` converted from its embedded colour profile to sRGB. Unchanged if it has none or it cannot be used."""
+    icc = im.info.get("icc_profile")
+    if not icc:
+        return im
+    try:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        if "srgb" in ImageCms.getProfileDescription(profile).lower():
+            return im  # already sRGB: converting would only add rounding
+        if im.mode == "P":
+            im = im.convert("RGBA")
+        alpha = im.getchannel("A") if im.mode in ("RGBA", "LA") else None
+        if alpha is not None:
+            im = im.convert("RGB" if im.mode == "RGBA" else "L")
+        out = ImageCms.profileToProfile(im, profile, ImageCms.createProfile("sRGB"), outputMode="RGB")
+        if alpha is not None:
+            out.putalpha(alpha)
+        return out
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return im  # damaged, or not a profile for this kind of image
+
+
 def load_rgb(path: str) -> np.ndarray:
     """Load any supported image as an ``HxWx3 uint8`` RGB array (EXIF-rotated)."""
     with Image.open(path) as im:
@@ -38,6 +61,7 @@ def load_rgb(path: str) -> np.ndarray:
             arr = np.asarray(im, dtype=np.float32)
             arr = (arr / max(arr.max(), 1) * 255).astype(np.uint8)
             return np.dstack([arr] * 3)
+        im = _to_srgb(im)
         if im.mode == "RGBA" or (im.mode == "P" and "transparency" in im.info) or im.mode == "LA":
             # flatten transparency onto white so the segmenter sees a normal photo
             im = im.convert("RGBA")
