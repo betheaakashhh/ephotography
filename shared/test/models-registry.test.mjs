@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkRegistry, engineKinds, engineMatteKinds, KNOWN_LICENSES } from '../../scripts/check-models.mjs';
+import { checkRegistry, engineKinds, engineMatteKinds, engineUpscaleKinds, KNOWN_LICENSES } from '../../scripts/check-models.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const real = JSON.parse(fs.readFileSync(path.join(root, 'shared', 'models.json'), 'utf8'));
@@ -22,10 +22,29 @@ test('the matting kinds are read from matte.py, and are not segmentation kinds',
   assert.ok(!engineKinds().includes('vitmatte'), 'a matting model cannot be chosen as the cut-out model');
 });
 
+test('the upscaling kinds are read from enhance.py, and are neither segmentation nor matting kinds', () => {
+  const kinds = engineUpscaleKinds();
+  assert.deepEqual(kinds, ['srvgg', 'rrdb']);
+  assert.ok(kinds.every((k) => !engineKinds().includes(k) && !engineMatteKinds().includes(k)));
+});
+
 test('the real models.json has no errors (a missing hash is only a warning here)', () => {
-  const r = checkRegistry(real, { kinds: engineKinds(), matteKinds: engineMatteKinds() });
+  const r = checkRegistry(real, { kinds: engineKinds(), matteKinds: engineMatteKinds(), upscaleKinds: engineUpscaleKinds() });
   assert.deepEqual(r.errors, []);
-  assert.equal(r.rows.length, real.models.length + real.matting.length);
+  assert.equal(r.rows.length, real.models.length + real.matting.length + real.upscale.length);
+  assert.equal(r.rows.filter((x) => x.addOn).length, real.matting.length + real.upscale.length);
+});
+
+test('upscaling models are checked like the others, and must say whether they are the small or the large one', () => {
+  const kinds = ['modnet'];
+  const upscaleKinds = ['srvgg'];
+  const withUp = (m) => ({ ...reg([good()]), upscale: [m] });
+  const up = (over = {}) => good({ id: 'u1', kind: 'srvgg', variant: 'small', ...over });
+  assert.deepEqual(checkRegistry(withUp(up()), { kinds, upscaleKinds }).errors, []);
+  assert.ok(checkRegistry(withUp(up({ kind: 'modnet' })), { kinds, upscaleKinds }).errors.some((e) => /kind/.test(e)), 'a segmentation kind is not an upscaling kind');
+  assert.ok(checkRegistry(withUp(up({ variant: undefined })), { kinds, upscaleKinds }).errors.some((e) => /variant/.test(e)));
+  assert.ok(checkRegistry(withUp(up({ id: 'm1' })), { kinds, upscaleKinds }).errors.some((e) => /duplicate/.test(e)));
+  assert.ok(checkRegistry(withUp(up({ sha256: null })), { kinds, upscaleKinds, strict: true }).errors.some((e) => /u1: no sha256/.test(e)));
 });
 
 test('add-ons are checked like models: kind, hash, licence, and ids are unique across both lists', () => {
@@ -42,7 +61,7 @@ test('add-ons are checked like models: kind, hash, licence, and ids are unique a
 
 test('every model in models.json has a licence the project has looked at, and is described in the README', () => {
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  for (const m of [...real.models, ...real.matting]) {
+  for (const m of [...real.models, ...real.matting, ...real.upscale]) {
     assert.ok(KNOWN_LICENSES.includes(m.license), `${m.id}: licence ${m.license} is not on the known list`);
     assert.ok(readme.includes(m.name), `${m.id}: add "${m.name}" to the model licences table in README.md`);
   }

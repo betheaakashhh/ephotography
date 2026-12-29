@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "AI background-removal models. All are permissively licensed (MIT / Apache-2.0) and run 100% offline once downloaded. Pin sha256 values with scripts/pin-model-hashes.mjs before publishing a release. The matting list holds optional add-ons that refine the hair edge; they are never offered as the background-removal model. BRIA RMBG models are intentionally excluded (non-commercial licence).",
+  "notes": "AI models. The first three lists are permissively licensed (MIT / Apache-2.0 / BSD-3-Clause) and run 100% offline once downloaded. Pin sha256 values with scripts/pin-model-hashes.mjs before publishing a release. The matting list holds optional add-ons that refine the hair edge; the upscale list holds the optional add-ons of Enhance to 2K (a small one for every PC and a large one for strong PCs). Neither is ever offered as the background-removal model. BRIA RMBG models are intentionally excluded (non-commercial licence).",
   "default": "birefnet-portrait",
   "models": [
     {
@@ -76,6 +76,34 @@
       "sha256": "a1cf48234c369faa3ea1711981d961fe1ec71f51e593f9d6553aa5a0e7d557e3",
       "license": "Apache-2.0",
       "description": "Optional add-on for Maximum quality. It looks at the real pixels around the head and works out the exact opacity of the fine hair that the main model misses. It is used only in Maximum quality, on PCs with enough memory; where it cannot run, the photo is cut out without it."
+    }
+  ],
+  "upscale": [
+    {
+      "id": "realesr-general-x4v3",
+      "name": "Real-ESRGAN General (small)",
+      "tier": "Add-on",
+      "kind": "srvgg",
+      "variant": "small",
+      "file": "realesr-general-x4v3.onnx",
+      "url": "https://huggingface.co/baker76/upscale-models/resolve/main/RealESR_General_x4.onnx",
+      "sizeMB": 5,
+      "sha256": "f61fc89bb7e8b30af839be75a5b6f9742ca99d57224702a652aa895b9bd85ae9",
+      "license": "BSD-3-Clause",
+      "description": "Optional add-on for Enhance to 2K. A small network (about 5 MB) that enlarges a photo four times and draws believable detail. Runs on any PC."
+    },
+    {
+      "id": "realesrgan-x4plus",
+      "name": "Real-ESRGAN x4plus (large)",
+      "tier": "Add-on",
+      "kind": "rrdb",
+      "variant": "large",
+      "file": "realesrgan-x4plus.onnx",
+      "url": "https://huggingface.co/SceneWorks/real-esrgan-onnx/resolve/main/real_esrgan_x4.onnx",
+      "sizeMB": 64,
+      "sha256": "5c586662929cbc686c1a5c38d9c060dbdb4ea5863a1f7672b8c0761e6b89c033",
+      "license": "BSD-3-Clause",
+      "description": "Optional add-on for Enhance to 2K. The large network: cleaner, more natural detail than the small one, but it needs a strong PC (class A or B) and takes several times longer."
     }
   ]
 }

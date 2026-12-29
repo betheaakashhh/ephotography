@@ -8,6 +8,7 @@ import { normalizeDevelop } from '../../../shared/develop.js';
 import { layoutSheet } from '../../../shared/layout.js';
 import { PRESETS, colourLock, describeColour, presetSettings, specPurpose } from '../../../shared/print-colour.js';
 import modelsFile from '../../../shared/models.json';
+import { chooseModel, describeResult, enhanceLock, suggestedName, TARGETS } from '../../../shared/enhance.js';
 import { allModels } from '../../../shared/model-roles.js';
 import papersFile from '../../../shared/papers.json';
 import { defaultSettings } from '../../../shared/settings-schema.js';
@@ -87,6 +88,8 @@ export function createMockApi() {
 
   const settings = { ...defaultSettings(), 'profile.studioName': 'Demo Photo Studio', 'profile.ownerName': 'Studio Owner', 'profile.phone': '+91 98765 43210', ...(injected.settings || {}) };
   const specs = specsFile.specs.map((s) => ({ ...s, builtin: true }));
+  // demo only: a regular-photo size (not an ID size), so the Enhance page can show an enhanceable library photo next to a locked one
+  if (injected.regularSize) specs.push({ id: 'custom-portrait-3x4', name: 'Portrait 3 × 4 in', group: 'Custom', builtin: false, purpose: 'photo', widthMm: 76, heightMm: 102, headRatio: 0.6, headRange: [0.5, 0.7], topRatio: 0.1, background: '#FFFFFF' });
   const spec = (id) => specs.find((s) => s.id === id) || specs[0];
   const t0 = now() - 1000 * 60 * 60 * 3;
   const folders = [
@@ -101,7 +104,7 @@ export function createMockApi() {
   const logs = [];
   let paused = false;
   let pumping = false;
-  const models = allModels(modelsFile).map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite', bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0, gpuBlocked: injected.gpuBlocked && m.id === 'birefnet-portrait' ? 'the graphics card ran out of memory' : null }));
+  const models = allModels(modelsFile).map((m) => ({ ...m, installed: m.id === 'birefnet-portrait' || m.id === 'birefnet-lite' || (injected.upscaleInstalled || []).includes(m.id), bytes: m.sizeMB * 1048576, downloading: false, received: 0, total: m.sizeMB * 1048576, speed: 0, gpuBlocked: injected.gpuBlocked && m.id === 'birefnet-portrait' ? 'the graphics card ran out of memory' : null }));
   const sync = { provider: 'folder', configured: true, syncing: false, lastSync: now() - 1000 * 60 * 12, error: null, pending: 2, remote: 'Google Drive/ephotography' };
   settings['cloud.provider'] = 'folder';
   settings['cloud.folderPath'] = 'G:\\My Drive';
@@ -270,6 +273,7 @@ export function createMockApi() {
   // seed library
   const folderFor = ['f1', 'f2', 'f3', 'f3', 'f2', 'f1'];
   samples.forEach((s, i) => addPhoto(s, injected.samples?.length ? folderFor[i % 3] : folderFor[i], 'done', t0 + i * 60000 * 7));
+  if (injected.regularSize) [...photos.values()].slice(1, 3).forEach((p) => { p.edit = { specId: 'custom-portrait-3x4' }; });
   if (!injected.noQueue) {
     // two more in flight to show the queue
     const a = addPhoto({ ...samples[1 % samples.length], name: 'IMG_3101.jpg' }, 'f2', 'processing', now() - 4000);
@@ -298,6 +302,41 @@ export function createMockApi() {
   }
   function sheetDefaults() {
     return { margin: settings['print.margin'], gap: settings['print.gap'], cutGuides: settings['print.cutGuides'], align: settings['print.align'], orientation: 'auto', footer: settings['print.footer'] };
+  }
+  // ---- Enhance to 2K demo helpers
+  let enhanceCancelled = false;
+  const DEMO_FILES = [
+    { path: 'C:\\Users\\Studio\\Pictures\\wedding-01.jpg', name: 'wedding-01', w: 1200, h: 800 },
+    { path: 'C:\\Users\\Studio\\Pictures\\old-scan.png', name: 'old-scan', w: 640, h: 480 },
+    { path: 'C:\\Users\\Studio\\Pictures\\banner.jpg', name: 'banner', w: 3000, h: 2000 },
+  ];
+  function demoPlan(w, h, target) {
+    const long = Math.max(w, h);
+    const want = target === '4k' ? 4096 : 2048;
+    const out = { srcW: w, srcH: h, target, noop: false, reason: null, blocked: null };
+    if (target !== '2x' && long >= want * 0.95) return { ...out, outW: w, outH: h, scale: 1, noop: true, reason: `This picture is already ${long} px on its long side, about ${target.toUpperCase()} or more. Nothing to enlarge.` };
+    const sc = target === '2x' ? 2 : want / long;
+    return { ...out, outW: Math.round(w * sc), outH: Math.round(h * sc), scale: sc };
+  }
+  function enhanceStatus() {
+    const up = models.filter((m) => m.role === 'upscale');
+    const pick = (variant) => {
+      const m = up.find((x) => (x.variant === 'large') === (variant === 'large') && x.installed);
+      return m ? { id: m.id, name: m.name, kind: m.kind, variant: m.variant } : null;
+    };
+    const c = chooseModel({ pref: settings['enhance.model'] || 'auto', small: pick('small'), big: pick('large'), bigAllowed: !injected.basicPc });
+    return {
+      targets: TARGETS,
+      models: up.map((m) => ({ id: m.id, name: m.name, variant: m.variant, sizeMB: m.sizeMB, installed: m.installed })),
+      model: c.model ? { id: c.model.id, name: c.model.name, variant: c.model.variant } : null,
+      why: c.why,
+      note: c.note,
+      bigAllowed: !injected.basicPc,
+      tier: injected.basicPc ? 'C' : 'A',
+      busy: false,
+      target: settings['enhance.target'] || '2k',
+      format: settings['enhance.format'] || 'jpg',
+    };
   }
   /** What the colour settings do for a sheet's exports (mirrors Library.sheetColour in the real app). */
   function colourInfo(sheet) {
@@ -434,7 +473,7 @@ export function createMockApi() {
       stats: api['app.stats'](),
       batch: summary(),
       sync: { ...sync },
-      engine: { state: 'ready', info: { version: '2.0.0', system: { platform: 'Windows', cores: 6, logicalCores: 12, gpu: true, providers: ['DmlExecutionProvider', 'CPUExecutionProvider'], onnxruntime: '1.23.2' }, hardware: { ramGiB: 15.8, availableGiB: 9.4, cores: 6, tier: 'A', label: 'strong', summary: 'This PC: 15.8 GB memory, 6 cores, GPU available -> class A (strong)' }, faceModel: true, heif: true } },
+      engine: { state: 'ready', info: { version: '2.0.0', system: { platform: 'Windows', cores: 6, logicalCores: 12, gpu: true, providers: ['DmlExecutionProvider', 'CPUExecutionProvider'], onnxruntime: '1.23.2' }, hardware: injected.basicPc ? { ramGiB: 7.6, availableGiB: 3.1, cores: 4, tier: 'C', label: 'basic', summary: 'This PC: 7.6 GB memory, 4 cores, no GPU -> class C (basic)', caps: { enhanceBig: false } } : { ramGiB: 15.8, availableGiB: 9.4, cores: 6, tier: 'A', label: 'strong', summary: 'This PC: 15.8 GB memory, 6 cores, GPU available -> class A (strong)', caps: { enhanceBig: true } }, faceModel: true, heif: true } },
       dbDriver: 'better-sqlite3',
       libraryRoot: 'C:\\Users\\Studio\\AppData\\Roaming\\ePhotography Studio\\library',
       logs: logs.slice(),
@@ -672,6 +711,75 @@ export function createMockApi() {
       return { photos: photosOut, problems: photosOut.filter((p) => p.verdict === 'tint' || p.verdict === 'grey').length };
     },
     'colour.testSheet': async (o = {}) => ({ path: `C:\\Users\\Studio\\Documents\\colour-test-sheet.${o.format === 'png' ? 'png' : 'pdf'}`, colour: { mode: settings['print.colourMode'] }, paper: { id: o.paperId } }),
+    // ------------------------------------------------------- enhance to 2K (demo)
+    'enhance.status': () => enhanceStatus(),
+    'enhance.pickFiles': async () => DEMO_FILES.map((f) => ({ path: f.path, name: f.name })),
+    'enhance.plan': async (item, target) => {
+      let name;
+      let w;
+      let h;
+      if (item.photoId) {
+        const p = photos.get(item.photoId);
+        const sp = spec(editFor(p).specId);
+        const lock = enhanceLock(sp);
+        name = p.customer || p.name;
+        if (lock.locked) return { ok: false, locked: true, error: lock.reason, name };
+        const dpi = Number(settings['print.dpi']) || 300;
+        [w, h] = [Math.round((sp.widthMm / 25.4) * dpi), Math.round((sp.heightMm / 25.4) * dpi)];
+      } else {
+        const f = DEMO_FILES.find((x) => x.path === item.path);
+        if (!f) return { ok: false, error: 'The file is not there any more.', name: item.path };
+        [name, w, h] = [f.name, f.w, f.h];
+      }
+      await wait(60);
+      return { ok: true, name, ...demoPlan(w, h, target), tier: 'A', tile: 320, needGiB: 1.4, availableGiB: 9.4, fits: true };
+    },
+    'enhance.preview': async (item, o = {}) => {
+      const c = enhanceStatus();
+      if (!c.model) throw new Error(c.why);
+      await wait(700);
+      const p = item.photoId ? photos.get(item.photoId) : null;
+      const base = p?.sample || samples[0] || {};
+      const src = base.work || base.original || '';
+      const part = (sharp) => `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360"><defs><filter id="b" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${sharp ? 0 : 3.2}"/></filter></defs><svg x="0" y="0" width="360" height="360" viewBox="${180 + (o.x - 0.5) * 300} ${150 + (o.y - 0.35) * 800} 300 300" preserveAspectRatio="xMidYMid slice"><image href="${src}" width="800" height="1000" ${sharp ? '' : 'filter="url(#b)"'}/></svg></svg>`;
+      const url = (sharp) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(part(sharp));
+      return { noop: false, before: url(false), after: url(true), width: 360, height: 360, scale: 2.3, ms: 840, model: c.model.name, gpuFallback: null };
+    },
+    'enhance.run': async ({ items, target, format = 'jpg' }) => {
+      const results = [];
+      enhanceCancelled = false;
+      for (let i = 0; i < items.length; i++) {
+        const plan = await api['enhance.plan'](items[i], target);
+        const name = plan.name;
+        if (enhanceCancelled) {
+          results.push({ index: i, name, status: 'cancelled' });
+          continue;
+        }
+        if (!plan.ok) {
+          results.push({ index: i, name, status: plan.locked ? 'locked' : 'failed', message: plan.error });
+          continue;
+        }
+        for (const pct of [0, 20, 45, 70, 95]) {
+          emit('enhance:progress', { index: i, count: items.length, name, phase: pct ? 'enhancing' : 'preparing', pct });
+          await wait(260);
+          if (enhanceCancelled) break;
+        }
+        if (enhanceCancelled) {
+          results.push({ index: i, name, status: 'cancelled' });
+          continue;
+        }
+        const out = `C:\\Users\\Studio\\Pictures\\${suggestedName(name, target, format)}`;
+        const r = { noop: false, srcWidth: plan.srcW, srcHeight: plan.srcH, width: plan.outW, height: plan.outH, seconds: 4.2 };
+        results.push({ index: i, name, status: 'done', output: out, message: describeResult(r), result: r });
+        emit('enhance:progress', { index: i, count: items.length, name, phase: 'done', pct: 100 });
+      }
+      const n = (st) => results.filter((r) => r.status === st).length;
+      return { results, done: n('done'), skipped: n('skipped') + n('locked'), failed: n('failed'), cancelled: enhanceCancelled, dest: items.length === 1 ? { file: 'C:\\Users\\Studio\\Pictures\\result.jpg' } : { dir: 'C:\\Users\\Studio\\Pictures' } };
+    },
+    'enhance.cancel': () => {
+      enhanceCancelled = true;
+      return true;
+    },
     'batch.jobs': () => jobs.map(({ slow, ...j }) => ({ ...j, items: j.items.map((i) => ({ ...i })) })),
     'batch.summary': summary,
     'batch.pause': (jobId) => {

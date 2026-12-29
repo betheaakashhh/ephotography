@@ -35,6 +35,7 @@ let state = {
   jobs: [],
   models: [], // background-removal models
   matting: [], // optional add-ons (fine-hair matting), see shared/model-roles.js
+  upscale: [], // optional add-ons of Enhance to 2K (small and large upscaling model)
   profiles: [], // imported printer colour profiles (ICC), see electron/services/profiles.js
   sync: { provider: 'none', configured: false, syncing: false, pending: 0 },
   engine: { state: 'starting', info: null },

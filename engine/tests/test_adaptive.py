@@ -75,7 +75,7 @@ class TierTests(unittest.TestCase):
             info = hardware.probe()
         self.assertEqual((info["tier"], info["ramGiB"], info["cores"]), ("C", 7.7, 4))
         self.assertEqual(info["gpuProviders"], ["DmlExecutionProvider"])
-        self.assertEqual(info["caps"], {"quality": "balanced", "flip": False, "hairPass": True, "matte": False})
+        self.assertEqual(info["caps"], {"quality": "balanced", "flip": False, "hairPass": True, "matte": False, "enhanceBig": False})
         line = hardware.describe(info)
         self.assertIn("7.7 GB memory", line)
         self.assertIn("class C", line)

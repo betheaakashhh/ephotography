@@ -319,7 +319,9 @@ test('fine-hair add-on: listed with its role, never used as a background-removal
   const fileOf = (m) => path.join(dir, m.file);
 
   assert.equal(mm.list().find((m) => m.id === addOn.id).role, 'matting');
-  assert.ok(mm.list().filter((m) => m.id !== addOn.id).every((m) => m.role === 'segment'));
+  const upscaleIds = new Set(registry.upscale.map((m) => m.id));
+  assert.ok(mm.list().filter((m) => m.id !== addOn.id && !upscaleIds.has(m.id)).every((m) => m.role === 'segment'));
+  assert.ok(mm.list().filter((m) => upscaleIds.has(m.id)).every((m) => m.role === 'upscale'), 'upscaling models have their own role');
   assert.equal(mm.resolveMatting(), null, 'not downloaded yet');
 
   // only the add-on is on disk: the app must still cut out in classic mode, not with the add-on
@@ -331,6 +333,11 @@ test('fine-hair add-on: listed with its role, never used as a background-removal
   const portrait = registry.models.find((m) => m.id === 'birefnet-portrait');
   fs.writeFileSync(fileOf(portrait), Buffer.alloc(2 * 1024 * 1024));
   assert.deepEqual(mm.fallbacks(mm.resolve('birefnet-portrait')).map((m) => m.id), []);
+
+  // an installed upscaling model is no stand-in for a segmentation model either
+  for (const u of registry.upscale) fs.writeFileSync(fileOf(u), Buffer.alloc(2 * 1024 * 1024));
+  assert.deepEqual(mm.fallbacks(mm.resolve('birefnet-portrait')).map((m) => m.id), [], 'upscalers are not lighter fallbacks');
+  for (const u of registry.upscale) assert.notEqual(mm.resolve(u.id)?.id, u.id, 'an upscaler is never handed out as a background-removal model');
 
   const A = await makeStack('addon', mm);
   A.settings.set('ai.model', 'birefnet-portrait');

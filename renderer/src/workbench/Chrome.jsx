@@ -35,6 +35,7 @@ const MENUS = {
     { label: 'Delete Selected', command: 'photos.delete' },
     'sep',
     { label: 'Edit Image…', command: 'photo.editImage' },
+    { label: 'Enhance to 2K…', command: 'enhance.open' },
     { label: 'Remove Background', command: 'photos.process' },
     { label: 'Process All Unprocessed', command: 'photos.processAll' },
     'sep',

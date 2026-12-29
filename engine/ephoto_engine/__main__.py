@@ -16,7 +16,7 @@ sys.stdout = sys.stderr
 from . import __version__  # noqa: E402
 from . import compose as composemod  # noqa: E402
 from . import face as facemod  # noqa: E402
-from . import adaptive, colour, colour_test, develop, hardware, imageio, pipeline, render, runtime  # noqa: E402
+from . import adaptive, colour, colour_test, develop, enhance, hardware, imageio, pipeline, render, runtime  # noqa: E402
 from .rpc import INVALID_PARAMS as INVALID_PARAMS_CODE  # noqa: E402
 from .rpc import Context, RpcError, Server  # noqa: E402
 
@@ -69,6 +69,7 @@ def configure(p, ctx: Context):
     if changed:  # models already loaded keep the card they were loaded on, so they are loaded again
         segment._segmenters.clear()
         matte._matters.clear()
+        enhance._upscalers.clear()
         runtime.SESSIONS.clear()
     return {"gpuBlocked": sorted(runtime.GPU_BLOCKED), "gpuAdapter": runtime.DML_DEVICE}
 
@@ -80,8 +81,9 @@ def models_verify(p, ctx: Context):
     from .segment import get_segmenter
 
     pipeline.require(p, "path", "kind")
-    # a matting model (fine-hair add-on) is checked the same way as a segmentation model
-    seg = (get_matter if p["kind"] in MATTE_KINDS else get_segmenter)(p["path"], p["kind"], p.get("device", "auto"), p.get("threads"))
+    # a matting model (fine-hair add-on) and an upscaling model (Enhance to 2K) are checked the same way as a segmentation model
+    getter = get_matter if p["kind"] in MATTE_KINDS else enhance.get_upscaler if p["kind"] in enhance.UPSCALE_KINDS else get_segmenter
+    seg = getter(p["path"], p["kind"], p.get("device", "auto"), p.get("threads"))
     import time
 
     t = time.perf_counter()
@@ -107,6 +109,7 @@ def unload(p, ctx: Context):
 
     segment._segmenters.clear()
     matte._matters.clear()
+    enhance._upscalers.clear()
     runtime.SESSIONS.clear()
     return True
 
@@ -227,6 +230,46 @@ def colour_testsheet(p, ctx: Context):
         raise _profile_error(exc)
     except ValueError as exc:
         raise RpcError(INVALID_PARAMS_CODE, str(exc), {"code": "paper-too-small"})
+
+
+def _enhance_error(exc: "enhance.Rejected") -> RpcError:
+    return RpcError(INVALID_PARAMS_CODE, exc.message, {"code": exc.code})
+
+
+@server.method("enhance.plan")
+def enhance_plan(p, ctx: Context):
+    """What a size would make of a picture (its size, the memory it needs) without running anything.
+    Give ``input`` (a file) or ``width`` and ``height`` (a library photo that does not exist at that size yet)."""
+    if not (p.get("width") and p.get("height")):
+        pipeline.require(p, "input")
+    try:
+        return enhance.plan(p)
+    except enhance.Rejected as exc:
+        raise _enhance_error(exc)
+    except ValueError as exc:
+        raise RpcError(INVALID_PARAMS_CODE, str(exc), {"code": "bad-target"})
+
+
+@server.method("enhance.run", heavy=True)
+def enhance_run(p, ctx: Context):
+    """Enlarge a picture with the upscaling model (Enhance to 2K)."""
+    pipeline.require(p, "input", "output", "model")
+    try:
+        return enhance.run(p, ctx)
+    except enhance.Rejected as exc:
+        raise _enhance_error(exc)
+    except ValueError as exc:
+        raise RpcError(INVALID_PARAMS_CODE, str(exc), {"code": "bad-target"})
+
+
+@server.method("enhance.preview", heavy=True)
+def enhance_preview(p, ctx: Context):
+    """A small before/after of one part of the picture, at the scale the result would have."""
+    pipeline.require(p, "input", "outDir", "model")
+    try:
+        return enhance.preview(p, ctx)
+    except enhance.Rejected as exc:
+        raise _enhance_error(exc)
 
 
 @server.method("sheet.render")

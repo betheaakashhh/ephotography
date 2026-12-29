@@ -36,6 +36,7 @@ It is the desktop successor to the three repos `ephotografyNodeBackend`, `ephoto
 | Sheets | 3/6/9/12 fixed | Any count on any paper, mixed sizes and people on one sheet, multi-page. Paper suggestions, cut lines or crop marks, 300/360/600/720 DPI, JPG + PDF. |
 | Printing | Download, then print from another app | Direct print at 100 % scale with paper size set, plus a calibration page so 35×45 mm prints as 35×45 mm. |
 | Print colour | None | Optional, off by default: export sheets converted for your printer (RGB ICC profile, rendering intent, tone trim) or tagged for a print lab, with a soft-proof, an A/B colour test sheet and a paper-white check. Never applied to ID photos. See [docs/PRINT-COLOUR.md](docs/PRINT-COLOUR.md). |
+| Enhance | None | **Edit → Enhance to 2K…**: make a small or soft photo 2×, 2K or 4K with an AI upscaling model that runs on your PC (small model about 5 MB; a larger one for strong PCs). Library photos and any picture file; a preview of one small part first; the original is never changed. Locked off for ID photos in the library. See [docs/ENHANCE.md](docs/ENHANCE.md). |
 | Storage | MongoDB / server disk | Local SQLite library on your PC. Optional cloud sync per folder or photo (Google Drive/OneDrive/Dropbox folder, or S3-compatible such as Cloudflare R2). |
 | Editing | None | Crop, rotate, straighten and perspective on the original photo, light and colour adjustments, and a retouch brush that removes fingers, blemishes and small objects. Works before or after background removal. The original is never changed. |
 | Many photos | One at a time | Persistent batch queue that survives restarts, with pause, resume and retry. Drop a whole folder. |
@@ -127,23 +128,23 @@ node scripts/develop-parity/check.mjs   # image editor: live preview (WebGL) and
 electron/            main process (ESM)
   main.js            window, ephoto:// protocol, CSP, IPC
   preload.cjs        sandboxed bridge -> window.ephoto
-  ipc.js             the API the UI calls (photos.*, sheets.*, batch.*, sync.*, models.*, print.*, colour.*)
-  services/          db (SQLite), library, batch queue, engine client, models, print, settings, printer colour (profiles, colour), sync/
+  ipc.js             the API the UI calls (photos.*, sheets.*, batch.*, sync.*, models.*, print.*, colour.*, enhance.*)
+  services/          db (SQLite), library, batch queue, engine client, models, print, settings, printer colour (profiles, colour), enhance, sync/
 renderer/            React 19 UI (Vite)
   src/workbench/     title bar, activity bar, side bar, editor area, panel, status bar, overlays
-  src/editors/       Photo, Image (crop / adjust / retouch), Sheet, Welcome, Gallery, Settings, Models, Print colour, Profile, Shortcuts
+  src/editors/       Photo, Image (crop / adjust / retouch), Sheet, Welcome, Gallery, Settings, Models, Print colour, Enhance, Profile, Shortcuts
   src/mock/          in-browser demo backend
-shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, print-colour.js, specs.json, papers.json, models.json, settings schema
+shared/              used by both UI and main: crop.js, develop.js (image edits: crop geometry, adjustments), layout.js, print-colour.js, enhance.js, specs.json, papers.json, models.json, settings schema
 engine/              Python compute engine (stdio JSON-RPC)
   bench/             quality benchmark for the cut-out pipeline (see engine/bench/README.md)
-  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, colour (print colour), develop (image editor)
+  ephoto_engine/     face (YuNet), segment (ONNX), matting (refinement), pipeline, compose, render, colour (print colour), develop (image editor), enhance (upscaling)
   assets/            face_yunet.onnx (bundled, 300 KB)
 scripts/             build-engine.mjs, pin-model-hashes.mjs, check-models.mjs, test-all.mjs, sync-version.mjs, inspect-model.py, build-installer-art.*, apply-*-config.mjs, develop-parity/
-docs/                ARCHITECTURE.md, PRINTING_INDIA.md, PRINT-COLOUR.md
+docs/                ARCHITECTURE.md, PRINTING_INDIA.md, PRINT-COLOUR.md, ENHANCE.md
 build/               app icon
 ```
 
-Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows installer is described in [docs/INSTALLER.md](docs/INSTALLER.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md). Print colour is described in [docs/PRINT-COLOUR.md](docs/PRINT-COLOUR.md).
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows installer is described in [docs/INSTALLER.md](docs/INSTALLER.md). The printing standards and their sources are in [docs/PRINTING_INDIA.md](docs/PRINTING_INDIA.md). Print colour is described in [docs/PRINT-COLOUR.md](docs/PRINT-COLOUR.md). Enhance to 2K is described in [docs/ENHANCE.md](docs/ENHANCE.md).
 
 ## How background removal reaches remove.bg quality offline
 
@@ -157,7 +158,7 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Windows install
 **Adapt to this PC** (Settings → Processing, on by default). The engine measures the PC's memory and cores and puts it in a class from A (strong) to D (minimal). The class caps the working resolution and the extra passes: for example a PC with 8 GB runs Maximum as Balanced. If a photo still runs out of memory it is retried one working-resolution step lower, then with each lighter installed model, and only then with the Classic method; a photo that takes much longer than expected makes the next ones one step lighter (first the mirrored averaging, then the hair pass, then the resolution). Every change is written to **Help → Show Output Log** (`Adapted to this PC: …`) and kept in the photo's result. Turn the setting off to run exactly what you chose. The step a PC was lowered to is remembered until the app restarts.
 7. **Touch up** (rarely needed). Erase or restore brushes in the Cut-out view. The brush mask is re-refined by the engine.
 
-Every model in the list is MIT or Apache-2.0 licensed (see [Licence](#licence)). BRIA RMBG is deliberately not included because its licence is non-commercial.
+Every model in the list is MIT, Apache-2.0 or BSD-3-Clause licensed (see [Licence](#licence)). BRIA RMBG is deliberately not included because its licence is non-commercial.
 
 ## Cloud (optional)
 
@@ -208,6 +209,9 @@ The full guide is in [docs/RELEASING.md](docs/RELEASING.md); it covers the token
 | Prints look dark, flat or dull compared with the screen | **Print → Printer Colour…**: choose a preset, print the colour test sheet on your paper and adjust the tone trim, or import a printer profile. Export the sheet as PDF/JPG and print that file with the driver's colour management **off**. The Print button is unchanged and cannot use a profile. Regular-photo sizes only: ID photos are never adjusted. |
 | The white background prints grey or tinted | **Colour → Check paper white** in the sheet editor (or **Print colour → Paper-white check**) reads the photo and says whether the wall is paper white. For an ID photo fix the exposure or background, not the printer. |
 | Importing a printer profile fails | Only RGB printer profiles (`.icc`, `.icm`) are accepted. CMYK, scanner and damaged files are refused with a message that says why. |
+| Enhance to 2K says it needs a model | **AI Models → Add-ons**: download *Real-ESRGAN General (small)* (about 5 MB). The large model is for class A and B PCs only. |
+| Enhance to 2K skipped a photo | *ID photo*: passport, visa and other ID sizes are locked. Choose a regular-photo size for it (**Settings → Photo sizes**), or enhance a file from disk. *Already big enough*: a picture that is nearly 2K or 4K is left alone; choose 2× or 4K. |
+| Enhance to 2K says it needs more memory than is free | Close other programs, or choose a smaller size (2× or 2K instead of 4K). The page shows the memory needed and the memory free now. |
 | GPU not used | **Settings → Compute device = GPU**. On Windows this needs DirectX 12 (most GPUs from 2016 onwards). The status bar shows the active provider. |
 | "Not enough memory" / DirectML errors, or a model shows **runs on CPU** | The model is bigger than this PC's graphics memory (common on laptops with Intel/AMD integrated graphics). The app re-runs that photo on the CPU automatically and remembers this for that model, so the quality stays the same and it is only slower. BiRefNet Lite or MODNet often fit on the GPU. After a driver update or new graphics card, use **AI Models → Retry GPU**. |
 | BiRefNet says the graphics card ran out of memory on a laptop that has an NVIDIA/AMD card **and** an Intel chip | Windows may have given the app the small integrated chip (Task Manager → Performance lists them as GPU 0, GPU 1). **Settings → Graphics card** is Automatic (asks for the strongest card); if that still picks the wrong one, try Card 1, Card 2. Changing it lets every model try the graphics card again. If it is still the same on the strong card, the model really is too big for its memory and the CPU result is identical, only slower. |
@@ -228,6 +232,8 @@ AI models are not part of this repository. The app downloads each one on request
 | U²-Net Human | Apache-2.0 | |
 | MODNet Portrait Matting | Apache-2.0 | About 25 MB, the model for basic PCs |
 | ViTMatte Small (fine hair) | Apache-2.0 | Optional add-on, about 100 MB. The model card says Apache-2.0; it was trained on the Distinctions-646 matting dataset, whose own terms are for research use (see below) |
+| Real-ESRGAN General (small) | BSD-3-Clause | Optional add-on of Enhance to 2K, about 5 MB. The licence of the Real-ESRGAN code and weights; the file is a community ONNX conversion, hosted on Hugging Face |
+| Real-ESRGAN x4plus (large) | BSD-3-Clause | Optional add-on of Enhance to 2K for strong PCs, about 64 MB (to be confirmed when the hash is pinned). Same licence and the same kind of conversion |
 
 The weights are used under the licence on each model's page. Some of the training datasets behind matting models carry research-only terms of their own. That is a grey area for the models themselves and does not change the licence of this project's code, but read a model's terms before you add it, and take advice before you distribute the app commercially. BRIA RMBG is not included because its weights are non-commercial.
 

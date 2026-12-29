@@ -13,6 +13,7 @@ import { buildApi } from './ipc.js';
 import { BatchQueue } from './services/batch.js';
 import { ColourService } from './services/colour.js';
 import { openDatabase } from './services/db.js';
+import { EnhanceService } from './services/enhance.js';
 import { createEngine } from './services/engine.js';
 import { isAppUrl } from './services/fsutil.js';
 import { Library } from './services/library.js';
@@ -103,6 +104,8 @@ async function bootstrapServices() {
   const profiles = new ProfileStore({ dir: path.join(userData, 'profiles'), engine, bus, log });
   const library = new Library({ db, paths, engine, settings, models, profiles, specs: specsFile.specs, papers: papers.papers, bus, log });
   const colour = new ColourService({ engine, settings, profiles, library, paths, papers: papers.papers, log });
+  const enhance = new EnhanceService({ engine, settings, models, library, paths, bus, log, getHardware: () => ctx?.engineInfo?.hardware || null });
+  enhance.sweep({ all: true }); // nothing can be running yet: also drops the preview crops of the last session
   const batch = new BatchQueue({ db, library, settings, bus, log });
   const sync = new SyncManager({ db, paths, settings, bus, log, fetchImpl: (url, init) => net.fetch(url, init) });
   const printer = new PrintService({ paths, settings, library, log, getWindow: () => mainWindow });
@@ -124,7 +127,7 @@ async function bootstrapServices() {
     fetchImpl: (url, init) => net.fetch(url, init),
   });
 
-  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, updater, profiles, colour, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
+  ctx = { app, bus, log, settings, paths, db, engine, models, library, batch, sync, printer, updater, profiles, colour, enhance, specsFile, papers, engineInfo: null, getWindow: () => mainWindow };
   ctx.configureEngine = configureEngine;
   ctx.restartEngine = async () => {
     await engine.stop();
@@ -136,7 +139,7 @@ async function bootstrapServices() {
   settings.on('insecure-secret', () =>
     bus.emit('notify', { level: 'warn', message: 'This system has no secure key storage, so your cloud secret key is saved UNENCRYPTED in the settings file.' }),
   );
-  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'profiles:changed', 'update:state']) {
+  for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'profiles:changed', 'update:state', 'enhance:progress']) {
     bus.on(ev, (payload) => send(ev, payload));
   }
   return ctx;

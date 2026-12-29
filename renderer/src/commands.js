@@ -94,6 +94,7 @@ export const COMMANDS = [
     },
   },
   { id: 'photo.editImage', title: 'Edit Image… (crop, adjust, retouch)', category: 'Photo', keys: 'Mod+I', run: () => A.openImageEditor() },
+  { id: 'enhance.open', title: 'Enhance to 2K… (enlarge with AI)', category: 'Photo', run: () => A.openEnhance() },
   { id: 'photos.delete', title: 'Delete Selected Photos', category: 'Library', keys: 'Delete', run: () => A.deletePhotos(A.selectedIds()) },
   { id: 'photos.cloudOn', title: 'Make Selected Photos Available in Cloud', category: 'Cloud', run: () => A.setPhotosCloud(A.selectedIds(), true) },
   { id: 'library.reveal', title: 'Open Library Folder', category: 'Library', run: () => invoke('shell.openLibrary') },

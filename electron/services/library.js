@@ -685,6 +685,15 @@ export class Library {
     });
   }
 
+  /** The size in pixels the finished photo has at a print DPI, without rendering it (Enhance to 2K plans from this). */
+  finishedSize(id, dpi) {
+    const photo = this.photo(id);
+    if (!photo) throw new Error('Photo not found');
+    const spec = this.spec(photo.edit.specId);
+    const d = Number(dpi || this.settings.get('print.dpi'));
+    return { width: mmToPx(spec.widthMm, d), height: mmToPx(spec.heightMm, d), dpi: d, spec, ready: photo.status === 'done' };
+  }
+
   async exportPhoto(id, dest, { dpi, format } = {}) {
     const ext = (format || path.extname(dest).slice(1) || 'jpg').toLowerCase();
     const file = dest.endsWith(`.${ext}`) ? dest : `${dest}.${ext}`;

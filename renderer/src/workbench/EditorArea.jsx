@@ -4,6 +4,7 @@ import { COMMANDS } from '../commands.js';
 import { IconButton, Kbd } from '../components/controls.jsx';
 import { CloudSetupEditor } from '../editors/CloudSetupEditor.jsx';
 import { ColourEditor } from '../editors/ColourEditor.jsx';
+import { EnhanceEditor } from '../editors/EnhanceEditor.jsx';
 import { parseNotesRef, ReleaseNotesEditor } from '../editors/ReleaseNotesEditor.jsx';
 import { GalleryEditor } from '../editors/GalleryEditor.jsx';
 import { ImageEditor } from '../editors/ImageEditor.jsx';
@@ -14,7 +15,7 @@ import { SettingsEditor } from '../editors/SettingsEditor.jsx';
 import { SheetEditor } from '../editors/SheetEditor.jsx';
 import { ShortcutsEditor } from '../editors/ShortcutsEditor.jsx';
 import { WelcomeEditor } from '../editors/WelcomeEditor.jsx';
-import { IcAdjust, IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscCloud, VscEllipsis, VscRocket, VscPerson, VscSettingsGear, VscSparkle, VscSymbolColor } from '../icons.jsx';
+import { IcAdjust, IcGrid, IcKeyboard, IcPassport, IcSheet, Logo, VscChevronRight, VscClose, VscCloud, VscEllipsis, VscRocket, VscPerson, VscSettingsGear, VscSparkle, VscSymbolColor, VscZoomIn } from '../icons.jsx';
 import { stripExt } from '../lib/format.js';
 import { useStore } from '../store.js';
 
@@ -40,6 +41,8 @@ function useTabMeta(tab) {
       return { title: sheet?.name || 'Print sheet', icon: <IcSheet style={{ color: 'var(--success)' }} /> };
     case 'settings':
       return { title: 'Settings', icon: <VscSettingsGear /> };
+    case 'enhance':
+      return { title: 'Enhance to 2K', icon: <VscZoomIn style={{ color: 'var(--accent-text)' }} /> };
     case 'colour':
       return { title: 'Print Colour', icon: <VscSymbolColor style={{ color: 'var(--cyan)' }} /> };
     case 'models':
@@ -140,6 +143,8 @@ function Editor({ tab }) {
       return <SheetEditor key={tab.ref} id={tab.ref} />;
     case 'settings':
       return <SettingsEditor />;
+    case 'enhance':
+      return <EnhanceEditor />;
     case 'colour':
       return <ColourEditor />;
     case 'models':

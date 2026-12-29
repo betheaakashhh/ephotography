@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { upscaleStatus } from '../../../shared/enhance.js';
 import { addOnStatus, describeHardware, recommendedModel } from '../../../shared/tiers.js';
 import * as A from '../actions.js';
 import { invoke } from '../api.js';
@@ -9,7 +10,8 @@ import { useStore } from '../store.js';
 
 export function ModelsEditor() {
   const models = useStore((s) => s.models);
-  const addOns = useStore((s) => s.matting);
+  const matting = useStore((s) => s.matting);
+  const upscale = useStore((s) => s.upscale);
   const settings = useStore((s) => s.settings);
   const engine = useStore((s) => s.engine);
   const [verifying, setVerifying] = useState(null);
@@ -18,6 +20,20 @@ export function ModelsEditor() {
   const active = settings['ai.model'];
   const hw = engine.info?.hardware;
   const recommended = recommendedModel(hw?.tier);
+  const addOns = [...matting, ...upscale];
+  // the upscaling model Enhance to 2K would use right now (the main process knows the setting, what is downloaded and what this PC may run)
+  const [chosenUp, setChosenUp] = useState(null);
+  const upKey = `${upscale.map((m) => `${m.id}:${m.installed}`).join(',')}|${settings['enhance.model']}`;
+  useEffect(() => {
+    let live = true;
+    invoke('enhance.status')
+      .then((s) => live && setChosenUp(s?.model?.id || null))
+      .catch(() => live && setChosenUp(null));
+    return () => {
+      live = false;
+    };
+  }, [upKey]);
+  const statusOf = (m) => (m.role === 'upscale' ? upscaleStatus({ m, installed: m.installed, chosenId: chosenUp, hw }) : addOnStatus({ installed: m.installed, enabled: !!settings['ai.matting'], hw }));
 
   const verify = async (m) => {
     setVerifying(m.id);
@@ -160,22 +176,21 @@ export function ModelsEditor() {
             <h2 className="section-title">Add-ons</h2>
             <div className="model-grid">
               {addOns.map((m) => (
-                <AddOnCard key={m.id} m={m} hw={hw} enabled={!!settings['ai.matting']} verifying={verifying === m.id} onVerify={() => verify(m)} />
+                <AddOnCard key={m.id} m={m} status={statusOf(m)} onTurnOn={m.role === 'matting' ? () => A.setSetting('ai.matting', true) : null} verifying={verifying === m.id} onVerify={() => verify(m)} />
               ))}
             </div>
           </section>
         )}
         <p className="subtle" style={{ marginTop: 18 }}>
-          All models are MIT or Apache-2.0 licensed and safe for commercial studio use. Downloads resume if the connection drops, and files are checked before use.
+          All models are MIT, Apache-2.0 or BSD-3-Clause licensed and safe for commercial studio use. Downloads resume if the connection drops, and files are checked before use.
         </p>
       </div>
     </div>
   );
 }
 
-/** Where the add-on stands on this PC, in words. Pure, so the wording is tested (shared/tiers.js). */
-function AddOnCard({ m, hw, enabled, verifying, onVerify }) {
-  const status = addOnStatus({ installed: m.installed, enabled, hw });
+/** One add-on card. `status` says where the add-on stands on this PC, in words (pure and tested: shared/tiers.js and shared/enhance.js). */
+function AddOnCard({ m, status, onTurnOn, verifying, onVerify }) {
   return (
     <article className={`model-card${status.active ? ' active' : ''}`} aria-label={m.name}>
       <div className="row">
@@ -191,8 +206,8 @@ function AddOnCard({ m, hw, enabled, verifying, onVerify }) {
       <div className="model-note" role="note">
         <VscInfo aria-hidden="true" />
         <span className="grow">{status.text}</span>
-        {status.canEnable && (
-          <button type="button" className="btn sm ghost" onClick={() => A.setSetting('ai.matting', true)}>
+        {status.canEnable && onTurnOn && (
+          <button type="button" className="btn sm ghost" onClick={onTurnOn}>
             Turn on
           </button>
         )}
