@@ -36,17 +36,23 @@ export function engineMatteKinds(file = path.join(root, 'engine', 'ephoto_engine
   return pythonDictKeys(file, 'MATTE_KINDS');
 }
 
+/** Upscaling (Enhance to 2K) model kinds the engine can run: the keys of UPSCALE_KINDS in engine/ephoto_engine/enhance.py. */
+export function engineUpscaleKinds(file = path.join(root, 'engine', 'ephoto_engine', 'enhance.py')) {
+  return pythonDictKeys(file, 'UPSCALE_KINDS');
+}
+
 /** Returns { errors, warnings, rows }. Pure: takes the parsed registry. */
-export function checkRegistry(reg, { kinds = null, matteKinds = null, strict = false } = {}) {
+export function checkRegistry(reg, { kinds = null, matteKinds = null, upscaleKinds = null, strict = false } = {}) {
   const errors = [];
   const warnings = [];
   const rows = [];
   const models = Array.isArray(reg?.models) ? reg.models : [];
   const matting = Array.isArray(reg?.matting) ? reg.matting : [];
+  const upscale = Array.isArray(reg?.upscale) ? reg.upscale : [];
   if (!models.length) errors.push('models.json has no models.');
   const seen = new Set();
-  // every entry is checked the same way; a matting add-on must use a kind the matting stage can run
-  const entries = [...models.map((m) => [m, kinds]), ...matting.map((m) => [m, matteKinds])];
+  // every entry is checked the same way; an add-on must use a kind its own stage can run
+  const entries = [...models.map((m) => [m, kinds]), ...matting.map((m) => [m, matteKinds]), ...upscale.map((m) => [m, upscaleKinds])];
   for (const [i, [m, kindList]] of entries.entries()) {
     const id = m?.id || `#${i + 1}`;
     const err = (t) => errors.push(`${id}: ${t}`);
@@ -64,8 +70,9 @@ export function checkRegistry(reg, { kinds = null, matteKinds = null, strict = f
     else if (!KNOWN_LICENSES.includes(m.license)) warn(`licence "${m.license}" is not on the permissive list; read its terms before shipping`);
     const sha = m?.sha256;
     if (sha != null && !/^[0-9a-f]{64}$/.test(sha)) err('sha256 must be 64 lower-case hex characters, or null');
+    if (upscale.includes(m) && !['small', 'large'].includes(m?.variant)) err('an upscaling model needs variant "small" or "large"');
     if (sha == null) (strict ? errors : warnings).push(`${id}: no sha256 pinned (run: npm run pin-models)`);
-    rows.push({ id, license: m?.license || '?', sizeMB: m?.sizeMB, pinned: sha != null && /^[0-9a-f]{64}$/.test(sha), addOn: matting.includes(m) });
+    rows.push({ id, license: m?.license || '?', sizeMB: m?.sizeMB, pinned: sha != null && /^[0-9a-f]{64}$/.test(sha), addOn: matting.includes(m) || upscale.includes(m) });
   }
   if (!models.some((m) => m?.id === reg?.default)) errors.push(`default "${reg?.default}" is not a model id`);
   return { errors, warnings, rows };
@@ -75,7 +82,7 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const strict = process.argv.includes('--strict');
   const reg = JSON.parse(fs.readFileSync(path.join(root, 'shared', 'models.json'), 'utf8'));
-  const { errors, warnings, rows } = checkRegistry(reg, { kinds: engineKinds(), matteKinds: engineMatteKinds(), strict });
+  const { errors, warnings, rows } = checkRegistry(reg, { kinds: engineKinds(), matteKinds: engineMatteKinds(), upscaleKinds: engineUpscaleKinds(), strict });
   for (const r of rows) console.log(`${r.id.padEnd(20)} ${String(r.license).padEnd(12)} ${String(r.sizeMB).padStart(5)} MB  ${r.pinned ? 'sha256 pinned' : 'NO sha256'}${r.addOn ? '  (add-on)' : ''}`);
   for (const w of warnings) console.warn(`warning: ${w}`);
   for (const e of errors) console.error(`error: ${e}`);

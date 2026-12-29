@@ -533,3 +533,10 @@
 .check-results { margin-top: 12px; max-width: 920px; }
 @media (max-width: 900px) { .how-strip, .trim-grid, .proof-grid, .two-col { grid-template-columns: 1fr; } }
 .check-results td.nowrap { white-space: nowrap; max-width: none; }
+/* Enhance to 2K (2.7.0) */
+.enh-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 920px; }
+.enh-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--bg-sidebar); border: 1px solid var(--border); }
+.enh-thumb { flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius-sm, 4px); overflow: hidden; background: var(--bg-input); display: grid; place-items: center; color: var(--fg-muted); }
+.enh-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.enh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.enh-detail { margin-top: 2px; font-size: var(--fs-xs); color: var(--fg-muted); line-height: 1.45; }

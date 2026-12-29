@@ -43,11 +43,12 @@ class Tier:
     hair_pass: bool    # extra hair pass allowed
     budget_s: int      # a photo slower than this (without model loading) lowers the next photos by one step
     matte: bool = False  # fine-hair matting stage allowed (2.5.0; it also needs Maximum and the optional model)
+    enhance_big: bool = False  # the large upscaling model (Enhance to 2K, 2.7.0) may be used; class C and D PCs use the small one
 
 
 TIERS: Dict[str, Tier] = {
-    "A": Tier("A", "strong", "max", True, True, 90, True),
-    "B": Tier("B", "good", "max", False, True, 120, True),
+    "A": Tier("A", "strong", "max", True, True, 90, True, True),
+    "B": Tier("B", "good", "max", False, True, 120, True, True),
     "C": Tier("C", "basic", "balanced", False, True, 150, False),
     "D": Tier("D", "minimal", "fast", False, False, 180, False),
 }
@@ -170,7 +171,8 @@ def probe() -> Dict[str, object]:
         "gpuProviders": providers,
         "tier": tier.letter,
         "label": tier.label,
-        "caps": {"quality": tier.max_quality, "flip": tier.flip, "hairPass": tier.hair_pass, "matte": tier.matte},
+        "caps": {"quality": tier.max_quality, "flip": tier.flip, "hairPass": tier.hair_pass, "matte": tier.matte,
+                 "enhanceBig": tier.enhance_big},
         "budgetSeconds": tier.budget_s,
         "forced": os.environ.get("EPHOTO_TIER", "").strip().upper() in TIERS,
     }

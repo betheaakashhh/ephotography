@@ -6,6 +6,8 @@
 // Values marked `secret` are encrypted with the OS keychain (Electron safeStorage)
 // and never sent back to the renderer in clear text.
 
+import { MODEL_CHOICES } from './enhance.js';
+
 export const SETTINGS_SCHEMA = [
   // --------------------------------------------------------------- Processing
   { key: 'ai.model', category: 'Processing', title: 'AI model', type: 'enum', default: 'birefnet-portrait', optionsFrom: 'models', description: 'Background-removal model. "BiRefNet Portrait" gives the cleanest hair edges; "Lite" is ~3x faster on older PCs. "Classic" needs no download but only works on plain walls.' },
@@ -15,6 +17,9 @@ export const SETTINGS_SCHEMA = [
   { key: 'ai.framing', category: 'Processing', title: 'Subject framing', type: 'enum', default: 'portrait', options: [['portrait', 'Portrait (head & shoulders) - fastest'], ['full', 'Full image (any photo, products)']] },
   { key: 'ai.hairPass', category: 'Processing', title: 'Extra hair pass (slower)', type: 'boolean', default: false, description: 'Looks at the head a second time, closer up, to recover fine hair. Always on in Maximum quality. Roughly doubles the AI time.' },
   { key: 'ai.matting', category: 'Processing', title: 'Fine-hair matting (Maximum quality)', type: 'boolean', default: true, description: 'Uses the optional ViTMatte add-on (AI Models > Add-ons) to work out the opacity of fine hair around the head. It is used only in Maximum quality, only when the add-on is downloaded and only on a PC with enough memory. Adds a few seconds per photo. Turn off to cut out with the main model only.' },
+  { key: 'enhance.model', category: 'Processing', title: 'Enhance to 2K: model', type: 'enum', default: 'auto', options: MODEL_CHOICES, description: 'Which upscaling model Edit > Enhance to 2K uses. Automatic takes the large one on a strong PC (class A or B) when it is downloaded, otherwise the small one. Both are optional downloads (AI Models > Add-ons).' },
+  { key: 'enhance.target', category: 'Processing', title: 'Enhance to 2K: size', type: 'enum', default: '2k', hidden: true, options: [['2x', '2×'], ['2k', '2K'], ['4k', '4K']] },
+  { key: 'enhance.format', category: 'Processing', title: 'Enhance to 2K: file type', type: 'enum', default: 'jpg', hidden: true, options: [['jpg', 'JPEG'], ['png', 'PNG']] },
   { key: 'ai.autoTune', category: 'Processing', title: 'Adapt to this PC', type: 'boolean', default: true, description: 'Keeps the choices above within what this PC can handle. A PC with little memory may use a lower working resolution and skip the extra hair pass, a photo that runs out of memory is retried one step lighter (and with a lighter downloaded model if needed) instead of failing, and a photo that takes very long makes the next ones lighter. Help > Show Output Log lists every change. Turn off to run exactly what you chose.' },
   { key: 'ai.threads', category: 'Processing', title: 'CPU threads', type: 'number', default: 0, min: 0, max: 64, description: '0 = use all physical cores.' },
   { key: 'ai.preload', category: 'Processing', title: 'Preload model at startup', type: 'boolean', default: true, description: 'Loads the AI model in the background when the app opens so the first photo is instant.' },

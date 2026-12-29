@@ -6,8 +6,8 @@ import { getState, setOverlay, setState, setUi } from './store.js';
 
 /** The main process sends every model in one list; the app keeps the background-removal models and the add-ons apart. */
 function modelState(list) {
-  const { segment, matting } = splitModels(list);
-  return { models: segment, matting };
+  const { segment, matting, upscale } = splitModels(list);
+  return { models: segment, matting, upscale };
 }
 
 let toastSeq = 0;
@@ -457,6 +457,11 @@ export async function syncNow() {
 export function openSettings(query = '') {
   openTab({ type: 'settings' }, { pinned: true });
   setState({ settingsQuery: query });
+}
+
+/** The Enhance to 2K tab (enlarge library photos or picture files with an AI model). */
+export function openEnhance() {
+  openTab({ type: 'enhance' }, { pinned: true });
 }
 
 /** The Print colour tab (printer profile, tone trim, soft-proof, test sheet, paper-white check). */

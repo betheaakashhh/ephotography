@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { chooseModel } from '../../shared/enhance.js';
 import { allModels } from '../../shared/model-roles.js';
 import { abortable } from './fsutil.js';
 
@@ -19,7 +20,7 @@ export class ModelManager {
     this.gpuBlocked = readJson(this.gpuFile, {}); // id -> { reason, at }
   }
 
-  /** Every model the registry knows: background-removal networks first, then the optional add-ons (role 'matting'). */
+  /** Every model the registry knows: background-removal networks first, then the optional add-ons (roles 'matting' and 'upscale'). */
   all() {
     return allModels(this.registry);
   }
@@ -75,7 +76,7 @@ export class ModelManager {
     }
   }
 
-  /** Both kinds, each with `role` ('segment' or 'matting'); the app splits them (shared/model-roles.js). */
+  /** Every kind, each with `role` ('segment', 'matting' or 'upscale'); the app splits them (shared/model-roles.js). */
   list() {
     return this.all().map((m) => {
       const a = this.active.get(m.id);
@@ -107,6 +108,20 @@ export class ModelManager {
   resolveMatting() {
     const m = (this.registry.matting || []).find((x) => this.installed(x));
     return m ? { id: m.id, path: this.file(m), kind: m.kind } : null;
+  }
+
+  /**
+   * The upscaling model Enhance to 2K runs, or null (with the reason in `why`). Never a background-removal model.
+   * @param {string} pref the Enhance model setting: 'auto', 'small' or 'big'
+   * @param {boolean} bigAllowed this PC's class may run the large model
+   * @returns {{model: {id,name,path,kind,variant}|null, why: string|null, note: string|null}}
+   */
+  resolveUpscale(pref = 'auto', bigAllowed = true) {
+    const pick = (variant) => {
+      const m = (this.registry.upscale || []).find((x) => (x.variant === 'large') === (variant === 'large') && this.installed(x));
+      return m ? { id: m.id, name: m.name, path: this.file(m), kind: m.kind, variant: m.variant } : null;
+    };
+    return chooseModel({ pref, small: pick('small'), big: pick('large'), bigAllowed });
   }
 
   /**

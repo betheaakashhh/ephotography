@@ -8,3 +8,6 @@ __pycache__/
 *.pyc
 .DS_Store
 *.log
+
+# release patches are delivered next to the repo, never committed
+*.patch

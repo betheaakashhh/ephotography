@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TIER_LABEL, TIER_MODEL, addOnStatus, describeHardware, recommendedModel } from '../tiers.js';
-import { allModels, isMatting, splitModels } from '../model-roles.js';
+import { allModels, isAddOn, isMatting, isUpscale, splitModels } from '../model-roles.js';
 import { SETTINGS_SCHEMA } from '../settings-schema.js';
 
 const registry = JSON.parse(readFileSync(new URL('../models.json', import.meta.url), 'utf8'));
@@ -64,15 +64,19 @@ test('"Fine-hair matting" is a switch that is on by default and the registry kee
   assert.equal(s.type, 'boolean');
   assert.equal(s.default, true);
   const all = allModels(registry);
-  assert.equal(all.length, registry.models.length + registry.matting.length);
-  const { segment, matting } = splitModels(all);
+  assert.equal(all.length, registry.models.length + registry.matting.length + registry.upscale.length);
+  const { segment, matting, upscale } = splitModels(all);
   assert.deepEqual(segment.map((m) => m.id), registry.models.map((m) => m.id));
   assert.deepEqual(matting.map((m) => m.id), registry.matting.map((m) => m.id));
+  assert.deepEqual(upscale.map((m) => m.id), registry.upscale.map((m) => m.id));
   assert.ok(matting.every(isMatting) && !segment.some(isMatting));
-  assert.deepEqual(splitModels(undefined), { segment: [], matting: [] });
+  assert.ok(upscale.every(isUpscale) && !segment.some(isUpscale) && !matting.some(isUpscale));
+  assert.ok(all.filter(isAddOn).length === matting.length + upscale.length && !segment.some(isAddOn));
+  assert.deepEqual(splitModels(undefined), { segment: [], matting: [], upscale: [] });
   assert.equal(splitModels([{ id: 'x' }]).segment.length, 1, 'no role means a segmentation model');
-  assert.ok(!registry.models.some((m) => registry.matting.some((x) => x.id === m.id)), 'ids are unique across both lists');
-  assert.ok(!Object.values(TIER_MODEL).some((id) => registry.matting.some((x) => x.id === id)), 'no PC class is told to use an add-on as its model');
+  const addOnIds = [...registry.matting, ...registry.upscale].map((x) => x.id);
+  assert.ok(!registry.models.some((m) => addOnIds.includes(m.id)) && new Set(addOnIds).size === addOnIds.length, 'ids are unique across all lists');
+  assert.ok(!Object.values(TIER_MODEL).some((id) => addOnIds.includes(id)), 'no PC class is told to use an add-on as its model');
 });
 
 test('"Graphics card" is an enum that starts on automatic and only offers numbers the engine accepts', () => {

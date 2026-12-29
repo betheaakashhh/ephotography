@@ -3,18 +3,23 @@
 import { BrowserWindow, clipboard, dialog, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { suggestedName, uniqueName } from '../shared/enhance.js';
 import { PRESETS } from '../shared/print-colour.js';
 
 export function buildApi(ctx) {
-  const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, profiles, colour, getWindow, restartEngine } = ctx;
+  const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, profiles, colour, enhance, getWindow, restartEngine } = ctx;
   const win = () => getWindow() || BrowserWindow.getFocusedWindow();
   // files saved for the user in this session: the only ones outside the library that may be shown in the file manager
   const saved = new Set();
   const saveDialog = async (title, defaultName, filters) => {
-    const r = await dialog.showSaveDialog(win(), { title, defaultPath: path.join(app.getPath('documents'), defaultName), filters });
+    const r = await dialog.showSaveDialog(win(), { title, defaultPath: path.join(app.getPath('documents'), defaultName), filters, properties: ['showOverwriteConfirmation', 'createDirectory'] });
     if (r.canceled) return null;
     saved.add(path.resolve(r.filePath));
     return r.filePath;
+  };
+  const dialogPickFolder = async (title) => {
+    const r = await dialog.showOpenDialog(win(), { title, properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
   };
   // the colour result without the engine dictionary (it holds file paths the renderer has no use for)
   const publicColour = ({ cfg, ...rest } = {}) => rest;
@@ -223,6 +228,43 @@ export function buildApi(ctx) {
       }
       return { path: dest, colour: r.colour, paper: r.paper };
     },
+
+    // ------------------------------------------------------- enhance to 2K
+    'enhance.status': () => enhance.status(),
+    'enhance.pickFiles': async () => {
+      const r = await dialog.showOpenDialog(win(), { title: 'Choose pictures to enlarge', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tif', 'tiff'] }] });
+      return r.canceled ? [] : r.filePaths.map((p) => ({ path: p, name: path.basename(p) }));
+    },
+    'enhance.plan': (item, target) => enhance.plan(item, target),
+    'enhance.preview': (item, o) => enhance.preview(item, o || {}),
+    'enhance.run': async (o = {}) => {
+      const items = Array.isArray(o.items) ? o.items : [];
+      const format = o.format === 'png' ? 'png' : 'jpg';
+      // say what is wrong before asking where to save: nobody should choose a folder for a run that cannot start
+      enhance.ready(items);
+      // where first, then the long work: one result -> a file name, several -> a folder
+      let dest;
+      if (items.length === 1) {
+        const name = enhance.describe(items[0]).name;
+        const file = await saveDialog('Save the enlarged picture', suggestedName(name, o.target, format), [{ name: format === 'png' ? 'PNG' : 'JPEG', extensions: [format] }]);
+        if (!file) return null;
+        if (file.toLowerCase().endsWith(`.${format}`)) dest = { file };
+        else {
+          // the dialog asked about the name without the ending; the name with it may belong to another file: never replace that unasked
+          const dir = path.dirname(file);
+          dest = { file: path.join(dir, uniqueName(`${path.basename(file)}.${format}`, (n) => fs.existsSync(path.join(dir, n)))) };
+        }
+      } else {
+        const dir = await dialogPickFolder('Choose the folder for the enlarged pictures');
+        if (!dir) return null;
+        dest = { dir };
+      }
+      const r = await enhance.run({ items, target: o.target, format, dest });
+      // "Show in folder" is limited to the library and to files saved for the user; the enlarged pictures are the latter
+      for (const x of r.results || []) if (x.output) saved.add(path.resolve(x.output));
+      return { ...r, dest };
+    },
+    'enhance.cancel': () => enhance.cancel(),
 
     // ----------------------------------------------------------------- sync
     'sync.status': () => sync.status(),
