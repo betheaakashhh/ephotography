@@ -117,3 +117,10 @@ test('"npm version" runs the sync by itself (so the engine version cannot be for
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('only a version tag can publish a release', () => {
+  const step = read('.github', 'workflows', 'release.yml').split(/^ {6}- /m).find((b) => b.includes('npm run release:win'));
+  assert.match(step, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  // electron-builder publishes by itself on CI unless told not to
+  assert.match(read('.github', 'workflows', 'release.yml'), /npm run dist:win -- --publish never/);
+});

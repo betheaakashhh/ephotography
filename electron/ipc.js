@@ -8,9 +8,13 @@ import { PRESETS } from '../shared/print-colour.js';
 export function buildApi(ctx) {
   const { app, settings, library, batch, models, printer, sync, engine, paths, log, specsFile, papers, profiles, colour, getWindow, restartEngine } = ctx;
   const win = () => getWindow() || BrowserWindow.getFocusedWindow();
+  // files saved for the user in this session: the only ones outside the library that may be shown in the file manager
+  const saved = new Set();
   const saveDialog = async (title, defaultName, filters) => {
     const r = await dialog.showSaveDialog(win(), { title, defaultPath: path.join(app.getPath('documents'), defaultName), filters });
-    return r.canceled ? null : r.filePath;
+    if (r.canceled) return null;
+    saved.add(path.resolve(r.filePath));
+    return r.filePath;
   };
   // the colour result without the engine dictionary (it holds file paths the renderer has no use for)
   const publicColour = ({ cfg, ...rest } = {}) => rest;
@@ -89,7 +93,10 @@ export function buildApi(ctx) {
     'photos.export': async (id, format = 'jpg') => {
       const p = library.photo(id);
       const dest = await saveDialog('Export print-ready photo', `${safeName(p.name)}_${p.edit.specId}.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
-      return dest ? library.exportPhoto(id, dest, { format }) : null;
+      if (!dest) return null;
+      const r = await library.exportPhoto(id, dest, { format });
+      saved.add(path.resolve(r.path)); // the extension may have been added to what was chosen
+      return r;
     },
     'photos.exportDigital': async (id) => {
       const p = library.photo(id);
@@ -115,7 +122,8 @@ export function buildApi(ctx) {
       let s = library.sheet(id);
       const info = library.sheetColour(s);
       if (info.error) throw new Error(info.error);
-      if (!info.cfg && !s.files?.pdf) s = await library.renderSheet(id);
+      if (!info.cfg) s = await library.ensureSheet(id);
+      if (!info.cfg && !s.files.pdf) s = await library.renderSheet(id);
       const dest = await saveDialog('Save print sheet as PDF', `${safeName(s.name)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!dest) return null;
       if (info.cfg) {
@@ -134,10 +142,11 @@ export function buildApi(ctx) {
       let s = library.sheet(id);
       const info = library.sheetColour(s);
       if (info.error) throw new Error(info.error);
-      if (!info.cfg && !s.files?.pages?.length) s = await library.renderSheet(id);
+      if (!info.cfg) s = await library.ensureSheet(id);
       const dest = await saveDialog('Save print sheet as JPEG', `${safeName(s.name)}.jpg`, [{ name: 'JPEG', extensions: ['jpg'] }]);
       if (!dest) return null;
-      const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : dest.replace(/\.jpg$/i, `_p${i + 1}.jpg`)));
+      const { dir, name, ext } = path.parse(dest); // any extension (.jpeg too) must give each page its own name
+      const put = (files) => files.forEach((f, i) => fs.copyFileSync(f, i === 0 ? dest : path.join(dir, `${name}_p${i + 1}${ext || '.jpg'}`)));
       if (info.cfg) {
         const r = await library.renderSheetColour(id, 'jpg', { onProgress: (p) => ctx.bus.emit('sheet:progress', { id, ...p }) });
         try {
@@ -219,7 +228,14 @@ export function buildApi(ctx) {
     'sync.status': () => sync.status(),
     'sync.now': () => sync.sync(),
     'sync.test': () => sync.test(),
-    'sync.share': (entity, id) => sync.shareLink(entity, id),
+    'sync.share': async (entity, id) => {
+      // share what the sheet or photo looks like now, not an older render
+      if (entity === 'sheets') {
+        const s = await library.ensureSheet(id);
+        if (!s.files.pdf) await library.renderSheet(id);
+      } else if (library.photo(id)?.status === 'done') await library.ensureFinal(id, settings.get('print.dpi'));
+      return sync.shareLink(entity, id);
+    },
     'sync.cleanup': () => sync.cleanup(),
     'sync.detect': (force) => sync.detect(!!force),
 
@@ -256,8 +272,11 @@ export function buildApi(ctx) {
       const r = await dialog.showOpenDialog(win(), { title, properties: ['openDirectory', 'createDirectory'] });
       return r.canceled ? null : r.filePaths[0];
     },
-    'shell.reveal': (p) => shell.showItemInFolder(paths.abs(p)),
-    'shell.openPath': (p) => shell.openPath(paths.abs(p)),
+    'shell.reveal': (p) => {
+      const file = path.resolve(paths.abs(p));
+      if (!paths.isInside(file) && !saved.has(file)) throw new Error('Only library files and your own exports can be shown');
+      shell.showItemInFolder(file);
+    },
     'shell.openExternal': (url) => {
       if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened');
       return shell.openExternal(url);

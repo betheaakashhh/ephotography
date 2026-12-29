@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseJson } from '../db.js';
+import { IMAGE_EXT } from '../library.js';
 import { classifyFolder, detectSyncRoots, PROVIDERS } from './detect.js';
 import { FolderProvider, S3Provider } from './providers.js';
 
@@ -21,14 +22,44 @@ const ENTITIES = ['folders', 'photos', 'sheets'];
 const TABLE = { folders: 'folders', photos: 'photos', sheets: 'sheets' };
 const PHOTO_FILES = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg', 'final.jpg', 'edited.jpg'];
 const MIME = { '.jpg': 'image/jpeg', '.png': 'image/png', '.pdf': 'application/pdf', '.json': 'application/json' };
+const CLEANUP_GRACE_MS = 24 * 3600 * 1000;
+const SHEET_FILE = /^sheet(_p\d+)?\.(jpg|pdf)$/;
+const HASH = /^[0-9a-f]{64}$/;
 const now = () => Date.now();
+const pageNo = (name) => Number(/_p(\d+)/.exec(name)?.[1] || 0);
 
 async function pool(items, n, fn) {
   const queue = [...items];
   const workers = Array.from({ length: Math.min(n, queue.length) }, async () => {
-    while (queue.length) await fn(queue.shift());
+    try {
+      while (queue.length) await fn(queue.shift());
+    } catch (e) {
+      queue.length = 0;
+      throw e;
+    }
   });
-  await Promise.all(workers);
+  // wait for every worker, so nothing is still uploading after sync() has finished
+  const failed = (await Promise.allSettled(workers)).find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+const badRecord = (why) => Object.assign(new Error(why), { badRecord: true });
+
+// Records come from a folder or bucket that other people may be able to write to, and some of their values become
+// file paths. Nothing is downloaded or stored unless the names are ones this app could have written itself.
+function checkRecord(entity, rec) {
+  if (!Number.isFinite(rec.updatedAt)) throw badRecord('bad timestamp');
+  if (rec.deleted || rec.removed) return;
+  const { data } = rec;
+  const derived = rec.files?.derived ?? [];
+  if (!data || typeof data !== 'object' || !Array.isArray(derived)) throw badRecord('incomplete record');
+  if (entity === 'photos') {
+    if (!HASH.test(data.original_hash) || !IMAGE_EXT.has(data.original_ext)) throw badRecord('unsafe original name');
+    const blob = rec.files?.original;
+    if (blob && blob !== `blobs/${data.original_hash}${data.original_ext}`) throw badRecord('unsafe original key');
+  }
+  const allowed = (f) => (entity === 'photos' ? PHOTO_FILES.includes(f) : entity === 'sheets' && typeof f === 'string' && SHEET_FILE.test(f));
+  if (!derived.every(allowed)) throw badRecord('unsafe file name');
 }
 
 export class SyncManager {
@@ -38,6 +69,9 @@ export class SyncManager {
     this.lastSync = Number(this._kv('sync.last') || 0) || null;
     this.lastError = null;
     this.timer = null;
+    this.current = null; // the running sync, if any
+    this.onFilesChanged = (id) => this._filesChanged('photos', id);
+    bus.on('photo:files-changed', this.onFilesChanged);
     this.deviceId = this._kv('deviceId') || this._setKv('deviceId', crypto.randomUUID());
     bus.on('sync:dirty', () => this.schedule());
     settings.on('change', (k) => {
@@ -147,17 +181,25 @@ export class SyncManager {
   }
 
   // ------------------------------------------------------------------- sync
-  async sync({ quiet = false } = {}) {
-    if (this.syncing || !this.configured()) return this.status();
+  /** Resolves when the sync has finished; a second caller waits for the one already running. */
+  sync(opts) {
+    if (this.current) return this.current;
+    if (!this.configured()) return Promise.resolve(this.status());
+    this.current = this._sync(opts).finally(() => (this.current = null));
+    return this.current;
+  }
+
+  async _sync({ quiet = false } = {}) {
     this.syncing = true;
     this.lastError = null;
     this._emit();
-    const stats = { pulled: 0, pushed: 0, removed: 0 };
+    const stats = { pulled: 0, pushed: 0, removed: 0, failed: 0, firstError: null };
     try {
       const prov = this.getProvider();
       await prov.put(this.key('devices', `${this.deviceId}.json`), Buffer.from(JSON.stringify({ deviceId: this.deviceId, host: os.hostname(), studio: this.settings.get('profile.studioName'), seen: now() })), MIME['.json']);
-      await this._pull(prov, stats);
-      await this._push(prov, stats);
+      const skip = await this._pull(prov, stats);
+      await this._push(prov, stats, skip);
+      if (stats.failed) this.lastError = `${stats.failed} item(s) not synced - ${stats.firstError}`;
       this.lastSync = now();
       this._setKv('sync.last', String(this.lastSync));
       if (!quiet || stats.pulled || stats.pushed) this.log?.info?.(`Cloud sync: ${stats.pushed} up, ${stats.pulled} down, ${stats.removed} removed`);
@@ -187,14 +229,35 @@ export class SyncManager {
     }
     // folders first so photos can reference them
     todo.sort((a, b) => ENTITIES.indexOf(a.entity) - ENTITIES.indexOf(b.entity));
+    const skip = new Set(); // records we could not apply: pushing over them would destroy the other PC's version
+    let inARow = 0;
     for (const t of todo) {
-      const buf = await prov.get(t.key);
-      if (!buf) continue;
-      const rec = parseJson(buf.toString('utf8'));
-      if (!rec) continue;
-      await this._applyRemote(prov, t.entity, t.id, rec, stats);
-      this._setState(t.entity, t.id, { remote_rev: t.mtime });
+      try {
+        const buf = await prov.get(t.key);
+        if (!buf) continue;
+        const rec = parseJson(buf.toString('utf8'));
+        if (!rec) continue;
+        await this._applyRemote(prov, t.entity, t.id, rec, stats);
+        this._setState(t.entity, t.id, { remote_rev: t.mtime });
+        inARow = 0;
+      } catch (e) {
+        skip.add(`${t.entity}/${t.id}`);
+        this._failed(stats, t.entity, t.id, e);
+        // several failures in a row that are not about one record: the storage itself is failing
+        if (!e.badRecord && ++inARow >= 5) throw e;
+      }
     }
+    return skip;
+  }
+
+  _failed(stats, entity, id, e) {
+    stats.failed++;
+    stats.firstError ||= `${entity}/${id}: ${e.message}`;
+    this.log?.warn?.(`Cloud: could not sync ${entity}/${id}: ${e.message}`);
+  }
+
+  _columns(table) {
+    return new Set(this.db.all(`PRAGMA table_info(${table})`).map((c) => c.name));
   }
 
   async _applyRemote(prov, entity, id, rec, stats) {
@@ -203,6 +266,7 @@ export class SyncManager {
     const st = this.db.get('SELECT * FROM sync_state WHERE entity=@entity AND id=@id', { entity, id });
     if (rec.device === this.deviceId && st?.synced_rev === rec.updatedAt) return; // our own write
     if (local && local.updated_at >= rec.updatedAt) return; // local is newer -> push will win
+    checkRecord(entity, rec);
 
     if (rec.deleted) {
       if (local && !local.deleted) {
@@ -221,22 +285,39 @@ export class SyncManager {
     }
 
     // download files first, then write the record (so the UI never shows a record without its images)
-    const data = rec.data;
+    const data = { ...rec.data };
+    const derived = rec.files?.derived ?? [];
     if (entity === 'photos') {
       const orig = this.paths.original(data.original_hash, data.original_ext);
-      if (rec.files.original && !fs.existsSync(orig)) await prov.download(this.key(rec.files.original), orig);
-      for (const f of rec.files.derived || []) await prov.download(this.key('files', 'photos', id, f), this.paths.photoFile(id, f));
+      if (rec.files?.original && !fs.existsSync(orig)) await prov.download(this.key(rec.files.original), orig);
+      for (const f of derived) await prov.download(this.key('files', 'photos', id, f), this.paths.photoFile(id, f));
+      // files the other PC no longer has are out of date here: the print cache, and a reverted image edit
+      const develop = parseJson(data.edit_json, {})?.develop;
+      if (!derived.includes('final.jpg')) fs.rmSync(this.paths.photoFile(id, 'final.jpg'), { force: true });
+      if (!derived.includes('edited.jpg') && !develop) fs.rmSync(this.paths.photoFile(id, 'edited.jpg'), { force: true });
+      this.db.run('DELETE FROM kv WHERE key=@a OR key=@b', { a: `finalSig:${id}`, b: `finalDpi:${id}` });
     }
     if (entity === 'sheets') {
-      for (const f of rec.files.derived || []) await prov.download(this.key('files', 'sheets', id, f), path.join(this.paths.sheetDir(id), f));
+      const dir = this.paths.sheetDir(id);
+      for (const f of derived) await prov.download(this.key('files', 'sheets', id, f), path.join(dir, f));
+      if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (SHEET_FILE.test(f) && !derived.includes(f)) fs.rmSync(path.join(dir, f), { force: true });
       if (data.files_json) {
-        const files = parseJson(data.files_json, {});
-        files.pages = (rec.files.derived || []).filter((f) => f.endsWith('.jpg')).map((f) => `sheets/${id}/${f}`);
-        files.pdf = (rec.files.derived || []).includes('sheet.pdf') ? `sheets/${id}/sheet.pdf` : null;
-        data.files_json = JSON.stringify(files);
+        // rebuilt, not copied: these values go into file paths and the print page
+        const f = parseJson(data.files_json, {}) || {};
+        data.files_json = JSON.stringify({
+          pages: derived.filter((n) => n.endsWith('.jpg')).sort((a, b) => pageNo(a) - pageNo(b)).map((n) => `sheets/${id}/${n}`),
+          pdf: derived.includes('sheet.pdf') ? `sheets/${id}/sheet.pdf` : null,
+          paperW: Number(f.paperW) || 0,
+          paperH: Number(f.paperH) || 0,
+          orientation: f.orientation === 'landscape' ? 'landscape' : 'portrait',
+          pixelSize: Array.isArray(f.pixelSize) ? f.pixelSize.map(Number) : null,
+          sig: typeof f.sig === 'string' ? f.sig : null,
+        });
       }
     }
-    const cols = Object.keys(data).filter((c) => /^[a-z_]+$/.test(c));
+    // a newer app version may send columns this one does not have
+    const known = this._columns(table);
+    const cols = Object.keys(data).filter((c) => known.has(c));
     const row = { ...data, id, cloud: 1, deleted: 0, updated_at: rec.updatedAt };
     const allCols = [...new Set([...cols, 'id', 'cloud', 'deleted', 'updated_at'])];
     this.db.run(
@@ -248,34 +329,45 @@ export class SyncManager {
     stats.pulled++;
   }
 
-  async _push(prov, stats) {
+  async _push(prov, stats, skip = new Set()) {
+    let inARow = 0;
     for (const entity of ENTITIES) {
       const rows = this.db.all(
         `SELECT t.*, s.synced_rev FROM ${TABLE[entity]} t LEFT JOIN sync_state s ON s.entity=@entity AND s.id=t.id
          WHERE (t.cloud=1 OR s.id IS NOT NULL) AND (s.synced_rev IS NULL OR s.synced_rev <> t.updated_at)`,
         { entity },
       );
-      await pool(rows, 4, async (row) => {
-        const metaKey = this.key('meta', entity, `${row.id}.json`);
-        if (row.deleted || !row.cloud) {
-          if (row.synced_rev == null && !row.cloud) return; // never synced, nothing to tell the cloud
-          await prov.put(metaKey, Buffer.from(JSON.stringify({ entity, id: row.id, updatedAt: row.updated_at, device: this.deviceId, deleted: !!row.deleted, removed: !row.deleted })), MIME['.json']);
-          await this._removeFiles(prov, entity, row.id);
-          this._setState(entity, row.id, { synced_rev: row.updated_at });
-          stats.removed++;
-          return;
+      await pool(rows.filter((r) => !skip.has(`${entity}/${r.id}`)), 4, async (row) => {
+        try {
+          await this._pushRow(prov, entity, row, stats);
+          inARow = 0;
+        } catch (e) {
+          this._failed(stats, entity, row.id, e);
+          if (++inARow >= 5) throw e;
         }
-        const files = await this._uploadFiles(prov, entity, row);
-        const data = { ...row };
-        delete data.synced_rev;
-        delete data.cloud;
-        delete data.deleted;
-        if (entity === 'photos' && ['processing', 'queued'].includes(data.status)) data.status = data.result_json ? 'done' : 'new';
-        await prov.put(metaKey, Buffer.from(JSON.stringify({ entity, id: row.id, updatedAt: row.updated_at, device: this.deviceId, data, files })), MIME['.json']);
-        this._setState(entity, row.id, { synced_rev: row.updated_at });
-        stats.pushed++;
       });
     }
+  }
+
+  async _pushRow(prov, entity, row, stats) {
+    const metaKey = this.key('meta', entity, `${row.id}.json`);
+    if (row.deleted || !row.cloud) {
+      if (row.synced_rev == null && !row.cloud) return; // never synced, nothing to tell the cloud
+      await prov.put(metaKey, Buffer.from(JSON.stringify({ entity, id: row.id, updatedAt: row.updated_at, device: this.deviceId, deleted: !!row.deleted, removed: !row.deleted })), MIME['.json']);
+      await this._removeFiles(prov, entity, row.id);
+      this._setState(entity, row.id, { synced_rev: row.updated_at });
+      stats.removed++;
+      return;
+    }
+    const files = await this._uploadFiles(prov, entity, row);
+    const data = { ...row };
+    delete data.synced_rev;
+    delete data.cloud;
+    delete data.deleted;
+    if (entity === 'photos' && ['processing', 'queued'].includes(data.status)) data.status = data.result_json ? 'done' : 'new';
+    await prov.put(metaKey, Buffer.from(JSON.stringify({ entity, id: row.id, updatedAt: row.updated_at, device: this.deviceId, data, files })), MIME['.json']);
+    this._setState(entity, row.id, { synced_rev: row.updated_at });
+    stats.pushed++;
   }
 
   async _uploadFiles(prov, entity, row) {
@@ -295,15 +387,23 @@ export class SyncManager {
       if (this.settings.get('cloud.syncOriginals')) {
         const blob = `blobs/${row.original_hash}${row.original_ext}`;
         const orig = this.paths.original(row.original_hash, row.original_ext);
-        if (!(prev.original === row.original_hash) && !(await prov.exists(this.key(blob)))) await prov.put(this.key(blob), orig, MIME[row.original_ext] || 'image/jpeg');
-        sigs.original = row.original_hash;
-        files.original = blob;
+        // ask the cloud every time: a blob can have been cleaned up since this PC last uploaded it
+        let there = await prov.exists(this.key(blob));
+        if (!there && fs.existsSync(orig)) {
+          await prov.put(this.key(blob), orig, MIME[row.original_ext] || 'image/jpeg');
+          there = true;
+        }
+        if (there) files.original = blob;
       }
       for (const f of PHOTO_FILES) if (await upload(this.paths.photoFile(row.id, f), this.key('files', 'photos', row.id, f), f)) files.derived.push(f);
     } else if (entity === 'sheets') {
+      // what the sheet was last rendered to, not whatever an older render left in the folder
+      const rendered = parseJson(row.files_json, null);
+      const names = rendered ? [...(rendered.pages || []), rendered.pdf].filter(Boolean).map((f) => path.basename(f)) : [];
       const dir = this.paths.sheetDir(row.id);
-      const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(jpg|pdf)$/.test(f)) : [];
-      for (const f of names) if (await upload(path.join(dir, f), this.key('files', 'sheets', row.id, f), f)) files.derived.push(f);
+      for (const f of names) {
+        if (SHEET_FILE.test(f) && (await upload(path.join(dir, f), this.key('files', 'sheets', row.id, f), f))) files.derived.push(f);
+      }
     }
     this._setKv(sigKey, JSON.stringify(sigs));
     return files;
@@ -321,10 +421,13 @@ export class SyncManager {
     const row = this.db.get(`SELECT * FROM ${table} WHERE id=@id`, { id });
     if (!row) throw new Error('Not found');
     if (!row.cloud) this.db.run(`UPDATE ${table} SET cloud=1, updated_at=@t WHERE id=@id`, { id, t: now() });
+    // a sync that is already running may have passed this item: let it finish, then run one that includes it
+    await this.current?.catch(() => {});
     await this.sync();
     const prov = this.getProvider();
     const file = entity === 'sheets' ? 'sheet.pdf' : 'final.jpg';
     const key = this.key('files', entity, id, file);
+    if (!(await prov.exists(key))) throw new Error(this.lastError || 'The file is not in the cloud yet - run Cloud sync and try again');
     const hours = this.settings.get('cloud.linkHours') || 72;
     const url = prov.shareUrl(key, hours * 3600);
     return url ? { url, expiresInHours: hours } : { path: prov.reveal?.(key) };
@@ -332,21 +435,39 @@ export class SyncManager {
 
   /** Delete cloud blobs no longer referenced by any record (saves storage). */
   async cleanup() {
+    await this.current?.catch(() => {});
     const prov = this.getProvider();
     const metas = await prov.list(this.key('meta'));
+    // no records at all more likely means they are not there yet than that every blob is garbage
+    if (!metas.length) return { removed: 0 };
     const used = new Set();
+    for (const r of this.db.all('SELECT original_hash, original_ext FROM photos WHERE deleted=0 AND cloud=1')) used.add(this.key(`blobs/${r.original_hash}${r.original_ext}`));
     for (const m of metas) {
       const rec = parseJson((await prov.get(m.key))?.toString('utf8'));
-      if (rec?.files?.original) used.add(this.key(rec.files.original));
+      // an unreadable record may reference anything: delete nothing
+      if (!rec) throw new Error(`Cleanup stopped, nothing was deleted: ${m.key} could not be read`);
+      if (rec.files?.original) used.add(this.key(rec.files.original));
     }
+    // another PC uploads a blob before its record, so young blobs are left alone
+    const cutoff = now() - CLEANUP_GRACE_MS;
     let removed = 0;
     for (const b of await prov.list(this.key('blobs'))) {
-      if (!used.has(b.key)) {
-        await prov.remove(b.key);
-        removed++;
-      }
+      const when = b.modified || b.mtime;
+      if (used.has(b.key) || !(when > 0 && when < cutoff)) continue;
+      await prov.remove(b.key);
+      removed++;
     }
     return { removed };
+  }
+
+  // final.jpg was (re)made without the record itself changing: mark the record as not pushed, so the file goes up
+  _filesChanged(entity, id) {
+    const r = this.db.run(
+      `UPDATE sync_state SET synced_rev=NULL WHERE entity=@entity AND id=@id
+       AND id IN (SELECT id FROM ${TABLE[entity]} WHERE cloud=1 AND deleted=0)`,
+      { entity, id },
+    );
+    if (r.changes) this.schedule();
   }
 
   // ---------------------------------------------------------------- helpers
@@ -374,6 +495,7 @@ export class SyncManager {
   }
 
   dispose() {
+    this.bus.removeListener?.('photo:files-changed', this.onFilesChanged);
     clearInterval(this.interval);
     clearTimeout(this.timer);
   }

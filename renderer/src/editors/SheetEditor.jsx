@@ -7,6 +7,7 @@ import * as A from '../actions.js';
 import { invoke } from '../api.js';
 import { Badge, IconButton, Section, Segmented, Select, Slider, Stepper, TextInput, ToggleRow } from '../components/controls.jsx';
 import { IcPrint, IcSheet, VscAdd, VscCheck, VscCloud, VscExport, VscFilePdf, VscLink, VscLoading, VscLock, VscSymbolColor, VscTrash, VscWarning } from '../icons.jsx';
+import { createAutosave, flushOnClose } from '../lib/autosave.js';
 import { loadImage, renderPhoto } from '../lib/composite.js';
 import { CheckResults, checkPhotos } from './ColourEditor.jsx';
 import { rupees, stripExt } from '../lib/format.js';
@@ -77,8 +78,20 @@ function SheetEditorInner({ sheet }) {
   const [busy, setBusy] = useState(null);
   const [printer, setPrinter] = useState(settings['print.printer'] || '');
   const [copies, setCopies] = useState(1);
-  const saveTimer = useRef(null);
   const dirty = useRef(false);
+  const [autosave] = useState(() => {
+    const saver = createAutosave(async (next) => {
+      try {
+        await invoke('sheets.save', { id: next.id, name: next.name, customer: next.customer, paperId: next.paperId, dpi: next.dpi, options: next.options, items: next.items, folderId: next.folderId });
+      } catch (e) {
+        A.toast('error', e.message);
+        throw e;
+      } finally {
+        if (!saver.waiting()) dirty.current = false;
+      }
+    }, 300);
+    return saver;
+  });
   const [colour, setColour] = useState(null); // what the colour settings do for this sheet's exports
   const [whiteCheck, setWhiteCheck] = useState(null);
 
@@ -101,17 +114,15 @@ function SheetEditorInner({ sheet }) {
   const save = useCallback((next) => {
     dirty.current = true;
     setDraft(next);
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      try {
-        await invoke('sheets.save', { id: next.id, name: next.name, customer: next.customer, paperId: next.paperId, dpi: next.dpi, options: next.options, items: next.items, folderId: next.folderId });
-      } catch (e) {
-        A.toast('error', e.message);
-      }
-      dirty.current = false;
-    }, 300);
-  }, []);
-  useEffect(() => () => clearTimeout(saveTimer.current), []);
+    autosave.schedule(next);
+  }, [autosave]);
+  // closing the tab or the window saves the last change instead of dropping it
+  useEffect(() => flushOnClose(autosave, window), [autosave]);
+  // before printing, exporting or sharing: save what is on screen, after any save already on its way
+  const saveNow = () => {
+    autosave.schedule(draft);
+    return autosave.flush();
+  };
   const patch = (p) => save({ ...draft, ...p });
   const setOpt = (p) => save({ ...draft, options: { ...draft.options, ...p } });
 
@@ -138,8 +149,7 @@ function SheetEditorInner({ sheet }) {
     if (notReady.length) return A.toast('warn', `${notReady.length} photo${notReady.length > 1 ? 's are' : ' is'} still being processed`);
     setBusy('print');
     try {
-      clearTimeout(saveTimer.current);
-      await invoke('sheets.save', { ...draft });
+      await saveNow();
       const r = await invoke('sheets.print', draft.id, { printer: printer || undefined, copies, silent: settings['print.silent'] });
       if (r?.printed !== false) A.toast('success', `Sent to ${r?.printer || printer || 'printer'} at 100% scale`);
     } catch (e) {
@@ -158,8 +168,7 @@ function SheetEditorInner({ sheet }) {
   const exportAs = async (kind) => {
     setBusy(kind);
     try {
-      clearTimeout(saveTimer.current);
-      await invoke('sheets.save', { ...draft });
+      await saveNow();
       const r = await invoke(kind === 'pdf' ? 'sheets.exportPdf' : 'sheets.exportJpg', draft.id);
       if (r?.path) {
         const note = r.colour?.applied ? ` · ${r.colour.label}` : r.colour?.locked ? ' · plain sRGB (ID photos are never colour-adjusted)' : '';
@@ -182,6 +191,7 @@ function SheetEditorInner({ sheet }) {
     if (!sync.configured) return A.toast('info', 'Set up cloud first to share sheets with customers.', { actions: [{ label: 'Set up cloud', run: () => A.openSettings('cloud.') }] });
     setBusy('share');
     try {
+      await autosave.flush();
       const r = await invoke('sync.share', 'sheets', draft.id);
       if (r.url) {
         await invoke('clipboard.writeText', r.url);

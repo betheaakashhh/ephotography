@@ -89,8 +89,7 @@ export class PrintService {
   }
 
   async printSheet(sheetId, opts = {}) {
-    let sheet = this.library.sheet(sheetId);
-    if (!sheet.files?.pages?.length) sheet = await this.library.renderSheet(sheetId);
+    const sheet = await this.library.ensureSheet(sheetId); // renders again if a photo changed since
     const pages = sheet.files.pages.map((p) => this.paths.abs(p));
     const html = this._html(pages, sheet.files.paperW, sheet.files.paperH, sheet.files.orientation === 'landscape', this.calibration());
     const r = await this._print(html, sheet.files.paperW, sheet.files.paperH, opts);

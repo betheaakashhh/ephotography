@@ -4,6 +4,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { copyFileAtomic, writeFileAtomic } from './fsutil.js';
 import { SETTINGS_SCHEMA, coerceSetting, defaultSettings } from '../../shared/settings-schema.js';
 
 const SECRET_KEYS = new Set(SETTINGS_SCHEMA.filter((s) => s.type === 'secret').map((s) => s.key));
@@ -18,22 +19,47 @@ export class Settings extends EventEmitter {
   }
 
   load() {
+    let data = this._read(this.file);
+    if (data === null) return; // first run
+    if (data instanceof Error) {
+      // Damaged file. Running on defaults and saving over it would lose the cloud keys and the library location,
+      // so keep a copy and go back to the last good save if there is one.
+      const copy = `${this.file}.corrupt-${Date.now()}`;
+      copyFileAtomic(this.file, copy);
+      const backup = this._read(`${this.file}.bak`);
+      const restored = !!backup && !(backup instanceof Error);
+      this.loadProblem = { copy, restored, message: data.message };
+      data = restored ? backup : {};
+    }
+    for (const [k, v] of Object.entries(data)) {
+      if (!(k in this.values)) continue;
+      this.values[k] = SECRET_KEYS.has(k) ? v : coerceSetting(k, v);
+    }
+    if (this.loadProblem) this.save({ keepBackup: true });
+  }
+
+  // null = no file; an Error = not valid settings; anything unreadable (permissions, locked) throws
+  _read(file) {
+    let raw;
     try {
-      const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      for (const [k, v] of Object.entries(data)) {
-        if (!(k in this.values)) continue;
-        this.values[k] = SECRET_KEYS.has(k) ? v : coerceSetting(k, v);
-      }
-    } catch {
-      /* first run */
+      raw = fs.readFileSync(file, 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+    try {
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a settings object');
+      return data;
+    } catch (e) {
+      return e;
     }
   }
 
-  save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.values, null, 2));
-    fs.renameSync(tmp, this.file);
+  save({ keepBackup = false } = {}) {
+    // the file being replaced is the last good one: keep it as .bak
+    if (!keepBackup && fs.existsSync(this.file)) copyFileAtomic(this.file, `${this.file}.bak`);
+    writeFileAtomic(this.file, JSON.stringify(this.values, null, 2));
   }
 
   get(key) {
@@ -78,6 +104,8 @@ export class Settings extends EventEmitter {
 
   _encrypt(plain) {
     if (this.crypto?.isEncryptionAvailable?.()) return 'enc:' + this.crypto.encryptString(plain).toString('base64');
+    // No OS keychain (some Linux desktops): base64 is NOT encryption, so say so.
+    if (this.crypto) this.emit('insecure-secret');
     return 'b64:' + Buffer.from(plain).toString('base64');
   }
 

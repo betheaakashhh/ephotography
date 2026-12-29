@@ -1,0 +1,55 @@
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 6d78394..60e5032 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -10,7 +10,8 @@ Each version is a small release that can be tested and rolled back on its own. A
+ | 2.4.0 | Works on basic PCs | The app checks the PC (class A–D) and keeps the working resolution and the extra passes within it (**Adapt to this PC**); a photo that runs out of memory is retried one step lighter, then with a lighter installed model, then with Classic; a slow photo makes the next ones lighter; a plain-wall check before Classic is trusted; one function decides where a model runs; `engine/bench/real.py` measures time and memory on real photos | Released |
+ | 2.5.0 | Better hair | A matting pass on the hair edge only (ViTMatte Small, an optional download of about 100 MB): the cut-out becomes a trimap, the model works out the opacity inside the unknown band only, and the result is put back there with a soft edge. Maximum quality, class A and B PCs, plain wall; any failure keeps the earlier cut-out. New setting **Fine-hair matting**; `max+matting` in the real-photo tool | Released |
+ | 2.5.1 | Graphics card choice | **Settings → Graphics card**: on a laptop with an integrated chip and a real graphics card, DirectML used adapter 0 (often the weak chip) and a large model "ran out of memory" on a card that had the room. Automatic now asks for the strongest card, and a number can be chosen; the engine stops quietly on shutdown (no traceback in the log) | Released |
+-| 2.6.0 | Printer colour | **Print → Printer Colour…**: printer-type presets (ink-tank glossy, ink-tank matte or plain, print lab), RGB ICC profile import, rendering intent and black point compensation, tone trim that never moves black or white, a soft-proof, an A/B colour test sheet, and a paper-white check. Sheet exports (PDF and JPG) are converted and carry the profile; the Print button is unchanged. Locked off for ID photos (new size flag **Regular photo**). Not tested on real printers; CMYK profiles are not supported. See [PRINT-COLOUR.md](PRINT-COLOUR.md) | This release |
++| 2.6.0 | Printer colour | **Print → Printer Colour…**: printer-type presets (ink-tank glossy, ink-tank matte or plain, print lab), RGB ICC profile import, rendering intent and black point compensation, tone trim that never moves black or white, a soft-proof, an A/B colour test sheet, and a paper-white check. Sheet exports (PDF and JPG) are converted and carry the profile; the Print button is unchanged. Locked off for ID photos (new size flag **Regular photo**). Not tested on real printers; CMYK profiles are not supported. See [PRINT-COLOUR.md](PRINT-COLOUR.md) | Released |
++| 2.6.1 | Review fixes | The 28 findings of a code review: a cloud record can no longer write outside the library; printed photos and sheets are never out of date; the batch queue, the engine and the model download no longer hang or restart after quit; a damaged settings file is kept and shown instead of reset; cloud sync validates records, keeps going after one bad record and never deletes a blob younger than 24 hours; ICC profiles (iPhone Display P3, Adobe RGB) are converted to sRGB; the last edit is no longer lost when a tab is closed; the page can only open its own address; a manual workflow run can no longer publish | This release |
+ | 2.7.0 | Enhance to 2K | A separate upscale tool, not available in ID mode | Planned |
+ 
+ Patch versions (2.4.1 and so on) are for bugs found while testing a release. Version numbers are not skipped on purpose; 2.3.1 is the one exception, because its build never reached a release.
+diff --git a/engine/ephoto_engine/__init__.py b/engine/ephoto_engine/__init__.py
+index b7595fa..cfef571 100644
+--- a/engine/ephoto_engine/__init__.py
++++ b/engine/ephoto_engine/__init__.py
+@@ -1,3 +1,3 @@
+ """ePhotography offline compute engine (background removal, passport crop, print sheets)."""
+ 
+-__version__ = "2.6.0"
++__version__ = "2.6.1"
+diff --git a/package-lock.json b/package-lock.json
+index 0375012..8930c6b 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "ephotography-studio",
+-  "version": "2.6.0",
++  "version": "2.6.1",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "ephotography-studio",
+-      "version": "2.6.0",
++      "version": "2.6.1",
+       "hasInstallScript": true,
+       "license": "LICENSED",
+       "dependencies": {
+diff --git a/package.json b/package.json
+index 5940896..b171591 100644
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "ephotography-studio",
+   "productName": "ePhotography Studio",
+-  "version": "2.6.0",
++  "version": "2.6.1",
+   "description": "Offline passport-photo studio: precise AI background removal, Indian photo sizes, print-ready sheets and direct printing.",
+   "repository": {
+     "type": "git",

@@ -4,7 +4,7 @@
 //                                                    ├─ SQLite library + batch queue
 //                                                    ├─ model downloads, printing, cloud sync
 //                                                    └─ Python engine (stdio JSON-RPC child process)
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import { BatchQueue } from './services/batch.js';
 import { ColourService } from './services/colour.js';
 import { openDatabase } from './services/db.js';
 import { createEngine } from './services/engine.js';
+import { isAppUrl } from './services/fsutil.js';
 import { Library } from './services/library.js';
 import { Logger } from './services/logger.js';
 import { ModelManager } from './services/models.js';
@@ -132,6 +133,9 @@ async function bootstrapServices() {
   };
 
   settings.on('change', (key, value) => send('settings:changed', { key, value }));
+  settings.on('insecure-secret', () =>
+    bus.emit('notify', { level: 'warn', message: 'This system has no secure key storage, so your cloud secret key is saved UNENCRYPTED in the settings file.' }),
+  );
   for (const ev of ['library:changed', 'photo:updated', 'sheets:changed', 'batch:update', 'models:update', 'sync:update', 'log', 'notify', 'import:progress', 'sheet:progress', 'specs:changed', 'profiles:changed', 'update:state']) {
     bus.on(ev, (payload) => send(ev, payload));
   }
@@ -198,11 +202,14 @@ function createWindow() {
     if (/^https:\/\//i.test(url)) shell.openExternal(url); // links in release notes / guides
     return { action: 'deny' };
   });
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const indexFile = path.join(appRoot, 'renderer', 'dist', 'index.html');
+  // the page has the preload API, so it must never be replaced by anything but the app itself
   mainWindow.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('http://localhost') && !url.startsWith('file://')) e.preventDefault();
+    if (!isAppUrl(url, { indexFile, devUrl })) e.preventDefault();
   });
-  if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
-  else mainWindow.loadFile(path.join(appRoot, 'renderer', 'dist', 'index.html'));
+  if (devUrl) mainWindow.loadURL(devUrl);
+  else mainWindow.loadFile(indexFile);
 }
 
 app.on('second-instance', (_e, argv) => {
@@ -221,7 +228,14 @@ app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
   }
 
-  await bootstrapServices();
+  try {
+    await bootstrapServices();
+  } catch (e) {
+    // without this the process stays running with no window, holding the single-instance lock
+    dialog.showErrorBox('ePhotography Studio could not start', `${e.message}\n\nSettings and logs are in:\n${app.getPath('userData')}`);
+    app.exit(1);
+    return;
+  }
 
   // ephoto://lib/<relative path> -> file inside the library (nothing outside it is reachable)
   // CORS header so the editor canvas can read pixels (brush touch-up, live preview) without tainting.
@@ -277,6 +291,14 @@ app.whenReady().then(async () => {
     whatsNew: versionChange && ctx.settings.get('update.showReleaseNotes') !== false ? versionChange : null,
   };
   mainWindow.webContents.once('did-finish-load', () => {
+    const problem = ctx.settings.loadProblem;
+    if (problem) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        message: 'Your settings file was damaged',
+        detail: `${problem.restored ? 'The last good copy was restored.' : 'Settings were reset. Check the library location and cloud settings.'}\n\nThe damaged file was kept at:\n${problem.copy}`,
+      });
+    }
     ctx.updater.init().catch((e) => ctx.log.warn(`Updater: ${e.message}`));
   });
 
@@ -295,9 +317,10 @@ app.on('before-quit', async (e) => {
   e.preventDefault();
   quitting = true;
   try {
+    ctx.batch.shutdown();
     ctx.sync.dispose();
     ctx.updater?.dispose();
-    await Promise.race([ctx.engine.stop(), new Promise((r) => setTimeout(r, 3000))]);
+    await Promise.race([ctx.engine.dispose(), new Promise((r) => setTimeout(r, 3000))]);
     ctx.db.close();
   } finally {
     app.quit();

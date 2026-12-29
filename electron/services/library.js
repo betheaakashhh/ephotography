@@ -8,10 +8,21 @@ import { developGeometry, isIdentityDevelop, normalizeDevelop, PROXY_MAX_SIDE } 
 import { layoutSheet } from '../../shared/layout.js';
 import { colourConfig, colourLock, describeColour } from '../../shared/print-colour.js';
 import { parseJson } from './db.js';
+import { copyFileAtomic, renameReplace } from './fsutil.js';
 
 export const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif']);
 const now = () => Date.now();
 export const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
+// size + time of a file: cheap, and it changes whenever the file is rewritten
+const fileStamp = (f) => {
+  try {
+    const st = fs.statSync(f);
+    return `${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+};
 
 export function formatDate(d, fmt) {
   const dd = String(d.getDate()).padStart(2, '0');
@@ -26,7 +37,24 @@ export class Library {
    */
   constructor(deps) {
     Object.assign(this, deps);
-    this.composeChain = new Map(); // photoId -> promise (serialise composes per photo)
+    this.chains = new Map(); // key -> last queued job (see _serial)
+  }
+
+  /** Run one job at a time per key: a photo's composes, a sheet's renders. */
+  _serial(key, fn) {
+    const job = (this.chains.get(key) || Promise.resolve()).catch(() => {}).then(fn);
+    this.chains.set(key, job);
+    const forget = () => this.chains.get(key) === job && this.chains.delete(key);
+    job.then(forget, forget);
+    return job;
+  }
+
+  _getKv(key) {
+    return this.db.get('SELECT value FROM kv WHERE key=@key', { key })?.value;
+  }
+
+  _setKv(key, value) {
+    this.db.run('INSERT INTO kv(key,value) VALUES(@key,@value) ON CONFLICT(key) DO UPDATE SET value=@value', { key, value });
   }
 
   // ---------------------------------------------------------------- specs
@@ -59,6 +87,7 @@ export class Library {
     if (i >= 0) custom[i] = s;
     else custom.push(s);
     this.db.run("INSERT INTO kv(key,value) VALUES('customSpecs',@v) ON CONFLICT(key) DO UPDATE SET value=@v", { v: JSON.stringify(custom) });
+    this._invalidateSpec(s.id);
     this.bus.emit('specs:changed');
     return s;
   }
@@ -66,7 +95,16 @@ export class Library {
   deleteCustomSpec(id) {
     const custom = parseJson(this.db.get("SELECT value FROM kv WHERE key='customSpecs'")?.value, []).filter((c) => c.id !== id);
     this.db.run("INSERT INTO kv(key,value) VALUES('customSpecs',@v) ON CONFLICT(key) DO UPDATE SET value=@v", { v: JSON.stringify(custom) });
+    this._invalidateSpec(id);
     this.bus.emit('specs:changed');
+  }
+
+  _invalidateSpec(specId) {
+    const fallback = this.settings.get('photo.defaultSpec');
+    for (const r of this.db.all('SELECT id, edit_json FROM photos WHERE deleted=0')) {
+      if ((parseJson(r.edit_json, {}).specId || fallback) === specId) this._invalidateFinal(r.id);
+    }
+    this._changed();
   }
 
   // -------------------------------------------------------------- folders
@@ -78,13 +116,37 @@ export class Library {
     return rows.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, color: r.color, cloud: !!r.cloud, photoCount: r.photo_count, createdAt: r.created_at, updatedAt: r.updated_at }));
   }
 
+  _folderCloud(id) {
+    return !!this.db.get('SELECT cloud FROM folders WHERE id=@id', { id })?.cloud;
+  }
+
+  /** A folder and everything under it. Ends even if a sync has merged two moves into a loop. */
+  _folderTree(id) {
+    const ids = new Set([id]);
+    for (const p of ids) for (const r of this.db.all('SELECT id FROM folders WHERE parent_id=@p AND deleted=0', { p })) ids.add(r.id);
+    return [...ids];
+  }
+
+  // "Available in cloud" covers the whole tree under the folder
+  _setTreeCloud(id, on) {
+    const t = now();
+    this.db.tx(() => {
+      for (const f of this._folderTree(id)) {
+        this.db.run('UPDATE folders SET cloud=@on, updated_at=@t WHERE id=@f', { f, on, t });
+        this.db.run('UPDATE photos SET cloud=@on, updated_at=@t WHERE folder_id=@f AND deleted=0', { f, on, t });
+      }
+    });
+    this.bus.emit('sync:dirty');
+  }
+
   createFolder(name, parentId = null) {
     const id = newId();
     const t = now();
-    this.db.run('INSERT INTO folders (id,name,parent_id,created_at,updated_at) VALUES (@id,@name,@parentId,@t,@t)', {
+    this.db.run('INSERT INTO folders (id,name,parent_id,cloud,created_at,updated_at) VALUES (@id,@name,@parentId,@cloud,@t,@t)', {
       id,
       name: String(name || 'New folder').slice(0, 120),
       parentId,
+      cloud: parentId && this._folderCloud(parentId) ? 1 : 0, // inside a cloud folder = a cloud folder
       t,
     });
     this._changed();
@@ -98,16 +160,15 @@ export class Library {
 
   moveFolder(id, parentId) {
     if (id === parentId) return;
+    if (parentId && this._folderTree(id).includes(parentId)) throw new Error('A folder cannot be moved into one of its own sub-folders');
     this.db.run('UPDATE folders SET parent_id=@parentId, updated_at=@t WHERE id=@id', { id, parentId, t: now() });
+    if (parentId && this._folderCloud(parentId)) this._setTreeCloud(id, true);
     this._changed();
   }
 
   deleteFolder(id) {
     // deletes sub-folders and their photos too
-    const ids = [id];
-    for (let i = 0; i < ids.length; i++) {
-      for (const r of this.db.all('SELECT id FROM folders WHERE parent_id=@p AND deleted=0', { p: ids[i] })) ids.push(r.id);
-    }
+    const ids = this._folderTree(id);
     const photoIds = [];
     for (const fid of ids) for (const r of this.db.all('SELECT id FROM photos WHERE folder_id=@f AND deleted=0', { f: fid })) photoIds.push(r.id);
     this.deletePhotos(photoIds);
@@ -119,19 +180,23 @@ export class Library {
   }
 
   setFolderCloud(id, on) {
-    this.db.run('UPDATE folders SET cloud=@on, updated_at=@t WHERE id=@id', { id, on, t: now() });
-    // photos inherit availability so they sync with the folder
-    this.db.run('UPDATE photos SET cloud=@on, updated_at=@t WHERE folder_id=@id AND deleted=0', { id, on, t: now() });
+    this._setTreeCloud(id, on);
     this._changed();
-    this.bus.emit('sync:dirty');
   }
 
   // --------------------------------------------------------------- photos
-  photoDto(r) {
+  photoDto(r, specs = this.allSpecs()) {
     if (!r) return null;
     const v = r.updated_at;
     const dir = `photos/${r.id}`;
-    const has = (f) => fs.existsSync(this.paths.photoFile(r.id, f));
+    // one folder listing per photo instead of a file check per picture
+    let files = [];
+    try {
+      files = fs.readdirSync(this.paths.photoDir(r.id));
+    } catch {
+      /* nothing made for this photo yet */
+    }
+    const has = (f) => files.includes(f);
     const url = (rel) => `ephoto://lib/${rel}?v=${v}`;
     const result = parseJson(r.result_json);
     return {
@@ -148,7 +213,7 @@ export class Library {
       model: r.model,
       hash: r.original_hash,
       result,
-      edit: this.editFor(r),
+      edit: this.editFor(r, specs),
       cloud: !!r.cloud,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -164,10 +229,10 @@ export class Library {
     };
   }
 
-  editFor(r) {
+  editFor(r, specs = this.allSpecs()) {
     const stored = parseJson(r.edit_json, {});
     const specId = stored.specId || this.settings.get('photo.defaultSpec');
-    const spec = this.spec(specId);
+    const spec = specs.find((s) => s.id === specId) || this.specs[0];
     return {
       specId: spec.id,
       background: stored.background || { type: 'solid', color: this.settings.get('photo.defaultBackground') || spec.background || '#FFFFFF' },
@@ -185,7 +250,8 @@ export class Library {
     };
   }
 
-  photos({ folderId = undefined, search = '', status = '', limit = 2000 } = {}) {
+  photos({ folderId = undefined, search = '', status = '', limit = -1 } = {}) {
+    // limit -1 = everything: the app filters on screen, so a cut-off list would hide photos
     const where = ['deleted=0'];
     const p = { limit };
     if (folderId !== undefined) {
@@ -203,7 +269,8 @@ export class Library {
       where.push('status=@status');
       p.status = status;
     }
-    return this.db.all(`SELECT * FROM photos WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT @limit`, p).map((r) => this.photoDto(r));
+    const specs = this.allSpecs(); // once for the whole list, not once per photo
+    return this.db.all(`SELECT * FROM photos WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT @limit`, p).map((r) => this.photoDto(r, specs));
   }
 
   photo(id) {
@@ -248,10 +315,8 @@ export class Library {
         const info = await this.engine.call('image.inspect', { input: file, thumb: path.join(dir, 'thumb.jpg'), size: 320 });
         const ext = path.extname(file).toLowerCase().replace('.jpeg', '.jpg');
         const dest = this.paths.original(info.hash, ext);
-        if (!fs.existsSync(dest)) {
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          fs.copyFileSync(file, dest);
-        }
+        // a different size is a copy that was cut short earlier: importing the file again repairs it
+        if (!fs.existsSync(dest) || fs.statSync(dest).size !== fs.statSync(file).size) copyFileAtomic(file, dest);
         const t = now() + i; // keep import order stable
         this.db.run(
           `INSERT INTO photos (id,folder_id,name,original_hash,original_ext,width,height,status,created_at,updated_at)
@@ -283,16 +348,23 @@ export class Library {
       }
     if (!sets.length) return this.photo(id);
     this.db.run(`UPDATE photos SET ${sets.join(',')}, updated_at=@t WHERE id=@id`, p);
+    if ('name' in patch) this._invalidateFinal(id); // the caption prints the name by default
     this._photoChanged(id);
     return this.photo(id);
   }
 
   movePhotos(ids, folderId) {
     const t = now();
+    // moved into a cloud folder = available in cloud. Moving out keeps the flag, so no cloud copy is removed.
+    const cloud = !!folderId && this._folderCloud(folderId);
     this.db.tx(() => {
-      for (const id of ids) this.db.run('UPDATE photos SET folder_id=@folderId, updated_at=@t WHERE id=@id', { id, folderId, t });
+      for (const id of ids) {
+        this.db.run('UPDATE photos SET folder_id=@folderId, updated_at=@t WHERE id=@id', { id, folderId, t });
+        if (cloud) this.db.run('UPDATE photos SET cloud=1 WHERE id=@id', { id });
+      }
     });
     this._changed();
+    if (cloud) this.bus.emit('sync:dirty');
   }
 
   deletePhotos(ids) {
@@ -331,11 +403,11 @@ export class Library {
     return this.photo(id);
   }
 
-  // final.jpg is a cache of (cut-out + edit + DPI). Drop it whenever an input changes so
-  // sheets never print a stale version; renderSheet / export recompose on demand.
+  // final.jpg is a cache of (cut-out + size + edit + settings + DPI). Drop it when an input changes so the UI shows
+  // no outdated print. Printing also compares signatures, which covers what is not caught here (settings, sync).
   _invalidateFinal(id) {
     fs.rmSync(this.paths.photoFile(id, 'final.jpg'), { force: true });
-    this.db.run('DELETE FROM kv WHERE key=@k', { k: `finalDpi:${id}` });
+    this.db.run('DELETE FROM kv WHERE key=@a OR key=@b', { a: `finalDpi:${id}`, b: `finalSig:${id}` });
   }
 
   // --------------------------------------------------------- image editor
@@ -370,7 +442,12 @@ export class Library {
    * Save an image-editor edit: render it at full size into edited.jpg (or remove it when the edit
    * is empty). Returns whether background removal has to run again.
    */
-  async applyDevelop(id, develop, { onProgress } = {}) {
+  applyDevelop(id, develop, opts) {
+    // one at a time, so the edited.jpg on disk and the saved settings always come from the same call
+    return this._serial(`develop:${id}`, () => this._applyDevelop(id, develop, opts));
+  }
+
+  async _applyDevelop(id, develop, { onProgress } = {}) {
     const r = this._row(id);
     const d = normalizeDevelop(develop);
     const edited = this.paths.photoFile(id, 'edited.jpg');
@@ -397,7 +474,8 @@ export class Library {
         { onProgress },
       );
     }
-    const stored = parseJson(r.edit_json, {});
+    // read again: the photo may have been edited while the engine was rendering
+    const stored = parseJson(this._row(id).edit_json, {});
     this.db.run('UPDATE photos SET edit_json=@e, updated_at=@t WHERE id=@id', { id, e: { ...stored, develop: isIdentityDevelop(d) ? undefined : d }, t: now() });
     this._invalidateFinal(id);
     if (r.status !== 'done') {
@@ -444,23 +522,28 @@ export class Library {
     const opts = this.processOptions();
     const modelId = opts.model?.id || 'classic';
     const dir = this.paths.photoDir(id);
+    // the settings that change what photo.process makes of the same picture
+    const optionsKey = JSON.stringify([modelId, opts.matte?.id || null, opts.quality, opts.framing, opts.refine, !!opts.hairPass, opts.adapt]);
     this.db.run("UPDATE photos SET status='processing', error=NULL, updated_at=@t WHERE id=@id", { id, t: now() });
     this._photoChanged(id);
     try {
       let result = null;
       const edited = fs.existsSync(this.paths.photoFile(id, 'edited.jpg'));
       if (!force && !edited) {
-        const twin = this.db.get(
-          `SELECT id, result_json FROM photos WHERE original_hash=@h AND id<>@id AND status='done' AND model=@m AND deleted=0 LIMIT 1`,
+        const twins = this.db.all(
+          `SELECT id, result_json FROM photos WHERE original_hash=@h AND id<>@id AND status='done' AND model=@m AND deleted=0`,
           { h: r.original_hash, id, m: modelId },
         );
-        const twinRes = twin && parseJson(twin.result_json);
-        // a photo cut out with the fine-hair add-on is not the same result as one without it
-        const sameMatte = (twinRes?.matteAsked || null) === (opts.matte?.id || null);
-        if (twinRes && twinRes.quality === opts.quality && sameMatte && fs.existsSync(this.paths.photoFile(twin.id, 'cutout.png'))) {
+        const files = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg'];
+        for (const twin of twins) {
+          const res = parseJson(twin.result_json);
+          // only a cut-out made from the untouched original with the same settings, and not brushed by hand since
+          if (res?.optionsKey !== optionsKey || res.fromEdited || res.manualMask) continue;
+          if (!files.every((f) => fs.existsSync(this.paths.photoFile(twin.id, f)))) continue;
           fs.mkdirSync(dir, { recursive: true });
-          for (const f of ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg']) fs.copyFileSync(this.paths.photoFile(twin.id, f), path.join(dir, f));
-          result = { ...twinRes, reused: twin.id };
+          for (const f of files) fs.copyFileSync(this.paths.photoFile(twin.id, f), path.join(dir, f));
+          result = { ...res, reused: twin.id };
+          break;
         }
       }
       if (!result) {
@@ -485,6 +568,8 @@ export class Library {
         result = await call;
         result.quality = opts.quality;
         result.matteAsked = opts.matte?.id || null;
+        result.optionsKey = optionsKey;
+        result.fromEdited = edited;
       }
       delete result.paths; // paths are derived from the photo id
       this.db.run("UPDATE photos SET status='done', model=@m, result_json=@res, error=NULL, updated_at=@t WHERE id=@id", {
@@ -493,7 +578,9 @@ export class Library {
         res: result,
         t: now(),
       });
+      this._invalidateFinal(id); // made from the previous cut-out
       this._photoChanged(id);
+      this.bus.emit('sync:dirty');
       return result;
     } catch (e) {
       const cancelled = e.code === -32800;
@@ -516,26 +603,14 @@ export class Library {
     });
   }
 
-  /** Render the print-ready single photo (final.jpg) at the given DPI. */
-  async composePhoto(id, { dpi } = {}) {
-    const prev = this.composeChain.get(id) || Promise.resolve();
-    const job = prev.catch(() => {}).then(() => this._compose(id, dpi || this.settings.get('print.dpi')));
-    this.composeChain.set(id, job);
-    try {
-      return await job;
-    } finally {
-      if (this.composeChain.get(id) === job) this.composeChain.delete(id);
-    }
-  }
-
-  async _compose(id, dpi, out) {
+  /** Everything photo.compose needs except where to write, from the photo as it is now. */
+  _composeRequest(id, dpi) {
     const photo = this.photo(id);
     if (!photo || photo.status !== 'done') throw new Error('Remove the background first');
     const spec = this.spec(photo.edit.specId);
     const { crop, warnings } = this.cropFor(photo, spec);
     const e = photo.edit;
-    const target = out || this.paths.photoFile(id, 'final.jpg');
-    const res = await this.engine.call('photo.compose', {
+    const request = {
       cutout: this.paths.photoFile(id, 'cutout.png'),
       work: this.paths.photoFile(id, 'work.jpg'),
       crop,
@@ -546,36 +621,87 @@ export class Library {
       adjust: e.adjust,
       caption: e.caption,
       sharpen: { amount: this.settings.get('photo.sharpen'), radius: 0.8 },
-      out: target,
-      format: path.extname(target).slice(1) || 'jpg',
-    });
-    if (!out) {
-      this.db.run('UPDATE photos SET final_rev=final_rev+1 WHERE id=@id', { id });
-      this.db.run("INSERT INTO kv(key,value) VALUES(@k,@v) ON CONFLICT(key) DO UPDATE SET value=@v", { k: `finalDpi:${id}`, v: String(dpi) });
-      this._photoChanged(id);
+    };
+    return { request, warnings };
+  }
+
+  // changes whenever anything that goes into the print changes: the request, or the cut-out files themselves
+  _composeSignature({ cutout, work, ...request }) {
+    return sha1(JSON.stringify([request, fileStamp(cutout), fileStamp(work)]));
+  }
+
+  /** Render the print-ready single photo (final.jpg) at the given DPI. */
+  composePhoto(id, { dpi } = {}) {
+    const at = dpi || this.settings.get('print.dpi');
+    return this._serial(`compose:${id}`, () => this._composeFinal(id, at));
+  }
+
+  async _composeFinal(id, dpi) {
+    const final = this.paths.photoFile(id, 'final.jpg');
+    const tmp = this.paths.tmp(`final-${id}-${newId()}.jpg`);
+    try {
+      for (let attempt = 1; ; attempt++) {
+        const { request, warnings } = this._composeRequest(id, dpi);
+        const signature = this._composeSignature(request);
+        const res = await this.engine.call('photo.compose', { ...request, out: tmp, format: 'jpg' });
+        // edited while it was being composed: compose again instead of publishing an outdated print
+        if (attempt < 3 && this._composeSignature(this._composeRequest(id, dpi).request) !== signature) continue;
+        renameReplace(tmp, final);
+        this.db.run('UPDATE photos SET final_rev=final_rev+1 WHERE id=@id', { id });
+        this._setKv(`finalDpi:${id}`, String(dpi));
+        this._setKv(`finalSig:${id}`, signature);
+        this._photoChanged(id);
+        this.bus.emit('photo:files-changed', id);
+        return { ...res, path: final, warnings };
+      }
+    } finally {
+      fs.rmSync(tmp, { force: true });
     }
-    return { ...res, warnings };
   }
 
   finalDpi(id) {
-    return Number(this.db.get('SELECT value FROM kv WHERE key=@k', { k: `finalDpi:${id}` })?.value || 0);
+    return Number(this._getKv(`finalDpi:${id}`) || 0);
+  }
+
+  /** A final.jpg at this DPI that matches the photo as it is now; composes one if there is none. */
+  async ensureFinal(id, dpi) {
+    const file = this.paths.photoFile(id, 'final.jpg');
+    if (fs.existsSync(file)) {
+      const { request } = this._composeRequest(id, dpi);
+      // without the cut-out it cannot be composed again, so the resolution is all there is to check
+      const current = fileStamp(request.cutout) && fileStamp(request.work) ? this._getKv(`finalSig:${id}`) === this._composeSignature(request) : this.finalDpi(id) === dpi;
+      if (current) return file;
+    }
+    await this.composePhoto(id, { dpi });
+    return file;
+  }
+
+  /** Compose to a file of the user's choice. Queued with final.jpg, so the two never overlap. */
+  _composeTo(id, dpi, out) {
+    return this._serial(`compose:${id}`, async () => {
+      const { request, warnings } = this._composeRequest(id, dpi);
+      const res = await this.engine.call('photo.compose', { ...request, out, format: path.extname(out).slice(1) || 'jpg' });
+      return { ...res, warnings };
+    });
   }
 
   async exportPhoto(id, dest, { dpi, format } = {}) {
     const ext = (format || path.extname(dest).slice(1) || 'jpg').toLowerCase();
     const file = dest.endsWith(`.${ext}`) ? dest : `${dest}.${ext}`;
-    return this._compose(id, dpi || this.settings.get('print.dpi'), file);
+    return this._composeTo(id, dpi || this.settings.get('print.dpi'), file);
   }
 
   async exportDigital(id, dest) {
     const photo = this.photo(id);
     const spec = this.spec(photo.edit.specId);
     if (!spec.digital) throw new Error(`${spec.name} has no online-upload size`);
-    const tmp = this.paths.tmp(`${id}_digital_src.jpg`);
-    await this._compose(id, 600, tmp);
-    const r = await this.engine.call('photo.exportDigital', { input: tmp, out: dest, ...spec.digital });
-    fs.rmSync(tmp, { force: true });
-    return r;
+    const tmp = this.paths.tmp(`${id}_digital_${newId()}.jpg`);
+    try {
+      await this._composeTo(id, 600, tmp);
+      return await this.engine.call('photo.exportDigital', { input: tmp, out: dest, ...spec.digital });
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
   }
 
   async exportCutout(id, dest) {
@@ -589,7 +715,8 @@ export class Library {
     fs.writeFileSync(maskPath, pngBuffer);
     await this.engine.call('photo.refineMask', { work: this.paths.photoFile(id, 'work.jpg'), mask: maskPath, outDir: this.paths.photoDir(id) });
     this._invalidateFinal(id);
-    this.db.run('UPDATE photos SET updated_at=@t WHERE id=@id', { id, t: now() });
+    const result = parseJson(this._row(id).result_json);
+    this.db.run('UPDATE photos SET result_json=@res, updated_at=@t WHERE id=@id', { id, res: result && { ...result, manualMask: true }, t: now() });
     this._photoChanged(id);
     return this.photo(id);
   }
@@ -695,7 +822,7 @@ export class Library {
     for (const it of s.items) {
       const p = this.photo(it.photoId);
       if (!p || p.status !== 'done') throw new Error(`"${p?.name || it.photoId}" is not processed yet`);
-      if (!p.urls.final || this.finalDpi(it.photoId) !== s.dpi) await this.composePhoto(it.photoId, { dpi: s.dpi });
+      await this.ensureFinal(it.photoId, s.dpi);
     }
     const layout = this.computeLayout(s.paperId, s.options, s.items);
     const pages = layout.pages.map((pg) => ({
@@ -719,25 +846,89 @@ export class Library {
     };
   }
 
-  async renderSheet(id, { onProgress } = {}) {
-    const s = this.sheet(id);
-    const { layout, pages } = await this._prepareSheet(s);
-    const outDir = this.paths.sheetDir(id);
-    fs.rmSync(outDir, { recursive: true, force: true });
-    // the sheet kept in the library, previewed and printed with the Print button is always plain sRGB: the Windows
-    // printer driver does the colour for it. Colour-converted copies are made for export only (renderSheetColour).
-    const r = await this.engine.call('sheet.render', this._sheetRequest(s, layout, pages, outDir, ['jpg', 'pdf']), { onProgress });
-    const files = {
-      pages: r.files.map((f) => this.paths.rel(f)),
-      pdf: r.pdf ? this.paths.rel(r.pdf) : null,
-      paperW: layout.paperW,
-      paperH: layout.paperH,
-      orientation: layout.orientation,
-      pixelSize: r.pixelSize,
+  // changes when a page would come out differently: layout, sheet options, or any photo on it
+  _sheetSignature(s, layout, pages) {
+    const sources = pages.flatMap((pg) => pg.placements.map((pl) => fileStamp(pl.src)));
+    return sha1(JSON.stringify([this._sheetRequest(s, layout, pages, '', []), sources]));
+  }
+
+  renderSheet(id, opts) {
+    return this._serial(`sheet:${id}`, () => this._renderSheet(id, opts));
+  }
+
+  async _renderSheet(id, { onProgress } = {}) {
+    const inputs = (s) => JSON.stringify([s.name, s.paperId, s.dpi, s.options, s.items]);
+    const tmp = this.paths.tmp(`render-${id}-${newId()}`);
+    try {
+      for (let attempt = 1; ; attempt++) {
+        const s = this.sheet(id);
+        const { layout, pages } = await this._prepareSheet(s);
+        const signature = this._sheetSignature(s, layout, pages);
+        // the sheet kept in the library, previewed and printed with the Print button is always plain sRGB: the Windows
+        // printer driver does the colour for it. Colour-converted copies are made for export only (renderSheetColour).
+        const r = await this.engine.call('sheet.render', this._sheetRequest(s, layout, pages, tmp, ['jpg', 'pdf']), { onProgress });
+        const row = this.db.get('SELECT deleted FROM sheets WHERE id=@id', { id });
+        if (!row || row.deleted) throw new Error('Sheet not found');
+        if (attempt < 3 && inputs(this.sheet(id)) !== inputs(s)) continue; // saved again while rendering
+        const published = this._publishSheetFiles(id, r);
+        const files = {
+          pages: published.pages.map((f) => this.paths.rel(f)),
+          pdf: published.pdf ? this.paths.rel(published.pdf) : null,
+          paperW: layout.paperW,
+          paperH: layout.paperH,
+          orientation: layout.orientation,
+          pixelSize: r.pixelSize,
+          sig: signature,
+        };
+        this.db.run('UPDATE sheets SET files_json=@f, layout_json=@l, updated_at=@t WHERE id=@id', { id, f: files, l: layout, t: now() });
+        this.bus.emit('sheets:changed', id);
+        return this.sheet(id);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // Move a finished render into the sheet's folder. The old files stay until the new ones exist.
+  _publishSheetFiles(id, rendered) {
+    const dir = this.paths.sheetDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    const move = (from) => {
+      const to = path.join(dir, path.basename(from));
+      renameReplace(from, to);
+      return to;
     };
-    this.db.run('UPDATE sheets SET files_json=@f, layout_json=@l, updated_at=@t WHERE id=@id', { id, f: files, l: layout, t: now() });
-    this.bus.emit('sheets:changed', id);
-    return this.sheet(id);
+    try {
+      const pages = rendered.files.map(move);
+      const pdf = rendered.pdf ? move(rendered.pdf) : null;
+      const keep = new Set([...pages, pdf].filter(Boolean).map((f) => path.basename(f)));
+      for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { force: true });
+      return { pages, pdf };
+    } catch (e) {
+      // half replaced: forget the files so that the next print renders again
+      this.db.run('UPDATE sheets SET files_json=NULL WHERE id=@id', { id });
+      throw e;
+    }
+  }
+
+  // can this photo's print be composed on this PC?
+  _canCompose(photoId) {
+    const row = this.db.get('SELECT 1 AS x FROM photos WHERE id=@photoId AND deleted=0', { photoId });
+    return !!row && ['cutout.png', 'work.jpg'].every((f) => fs.existsSync(this.paths.photoFile(photoId, f)));
+  }
+
+  /**
+   * The rendered sheet, rendered again if it no longer matches its photos. A sheet whose photos are not on this PC
+   * (synced without them, or deleted since) keeps the pages it has.
+   */
+  async ensureSheet(id) {
+    const s = this.sheet(id);
+    if (!s) throw new Error('Sheet not found');
+    const rendered = s.files?.pages?.length && [...s.files.pages, s.files.pdf].filter(Boolean).every((f) => fs.existsSync(this.paths.abs(f)));
+    if (!rendered) return this.renderSheet(id);
+    if (!s.items.every((it) => this._canCompose(it.photoId))) return s;
+    const { layout, pages } = await this._serial(`sheet:${id}`, () => this._prepareSheet(s));
+    return s.files.sig === this._sheetSignature(s, layout, pages) ? s : this.renderSheet(id);
   }
 
   // ---------------------------------------------------------- print colour

@@ -98,6 +98,7 @@ git commit -am "v2.1.0" && git tag v2.1.0 && git push && git push --tags
 ```
 
 The workflow checks that the tag matches `package.json`, then runs `npm run release:win` and leaves a draft release for you to write up and publish.
+Running it by hand (**Run workflow**) on a branch only builds the installer; nothing is uploaded.
 
 - **Releases in the same repo as the workflow:** nothing to set up.
 - **Releases in a separate repo:** add your token as a repository secret named `RELEASE_TOKEN`.

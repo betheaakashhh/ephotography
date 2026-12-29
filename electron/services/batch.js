@@ -20,6 +20,7 @@ export class BatchQueue {
     this.running = false;
     this.current = null; // { itemId, jobId, call }
     this.globalPause = false;
+    this.stopped = false; // set on app quit
     this.progress = new Map(); // itemId -> pct
     this._recover();
   }
@@ -140,8 +141,14 @@ export class BatchQueue {
     this._emit();
   }
 
+  /** The app is quitting: take no more work and leave the current item for the next start. */
+  shutdown() {
+    this.stopped = true;
+    this.current?.call?.cancel?.();
+  }
+
   kick() {
-    if (!this.running) this._loop().catch((e) => this.log?.error?.(`Batch loop crashed: ${e.stack || e}`));
+    if (!this.running && !this.stopped) this._loop().catch((e) => this.log?.error?.(`Batch loop crashed: ${e.stack || e}`));
   }
 
   _next() {
@@ -156,7 +163,7 @@ export class BatchQueue {
     const pendingComposes = new Set();
     try {
       for (;;) {
-        if (this.globalPause) break;
+        if (this.globalPause || this.stopped) break;
         const item = this._next();
         if (!item) break;
         const opts = parseJson(item.options_json, {});
@@ -190,6 +197,12 @@ export class BatchQueue {
             pendingComposes.add(c);
           }
         } catch (e) {
+          if (this.stopped) {
+            // not the photo's fault: queue it again without using up a retry
+            this.db.run("UPDATE batch_items SET status='queued', attempts=MAX(attempts-1, 0), updated_at=@t WHERE id=@id", { id: item.id, t: now() });
+            this.db.run("UPDATE photos SET status='queued', error=NULL WHERE id=@id", { id: item.photo_id });
+            break;
+          }
           const cancelled = e.code === -32800 || e.name === 'AbortError';
           const maxRetries = this.settings.get('batch.retries') ?? 1;
           const fresh = this.db.get('SELECT attempts FROM batch_items WHERE id=@id', { id: item.id });
@@ -210,6 +223,8 @@ export class BatchQueue {
       this.running = false;
       this._emit();
     }
+    // Photos added while the last composes were finishing: kick() ignored them because the loop was still running.
+    if (!this.globalPause && this._next()) this.kick();
   }
 
   _finishJobIfDone(jobId) {
