@@ -87,7 +87,13 @@ function Tab({ tab, active }) {
       }}
       onDoubleClick={() => A.pinTab(tab.id)}
       onContextMenu={menu}
-      onKeyDown={(e) => (e.key === 'Delete' ? A.closeTab(tab.id) : null)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Delete') return;
+        // closes the tab and nothing more: the same key is also the shortcut for "Delete photos"
+        e.preventDefault();
+        e.stopPropagation();
+        A.closeTab(tab.id);
+      }}
     >
       <span className="tab-icon">{meta.icon}</span>
       <span className="tab-title">{meta.title}</span>

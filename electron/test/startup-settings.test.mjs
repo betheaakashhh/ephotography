@@ -44,3 +44,32 @@ test('storing a secret without OS encryption is announced', () => {
   s.set('cloud.s3.secretAccessKey', 'top-secret');
   assert.equal(warned, 1);
 });
+
+test('a secret that was removed or replaced does not live on in settings.json.bak', () => {
+  const file = fresh('secret');
+  const s = new Settings(file);
+  const stored = (v) => Buffer.from(v).toString('base64');
+  s.set('print.margin', 4);
+  s.set('cloud.s3.secretAccessKey', 'OLD-SECRET-KEY');
+  s.set('print.margin', 5); // .bak now has the old secret as the file being replaced held it
+  s.set('cloud.s3.secretAccessKey', ''); // the user removes it
+  const bak = fs.readFileSync(`${file}.bak`, 'utf8');
+  assert.ok(!bak.includes(stored('OLD-SECRET-KEY')), 'the removed key is not in the backup');
+  assert.equal(JSON.parse(bak)['print.margin'], 5, 'the rest of the backup is still the previous settings');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(stored('OLD-SECRET-KEY')));
+  s.set('cloud.s3.secretAccessKey', 'FIRST');
+  s.set('cloud.s3.secretAccessKey', 'SECOND');
+  const bak2 = fs.readFileSync(`${file}.bak`, 'utf8');
+  assert.ok(!bak2.includes(stored('FIRST')), 'a replaced key is not in the backup either');
+  assert.ok(bak2.includes(stored('SECOND')), 'it carries the current one');
+});
+
+test('a settings file that is not valid is not copied over the last good .bak', () => {
+  const file = fresh('keepbak');
+  const s = new Settings(file);
+  s.set('print.margin', 4);
+  s.set('print.margin', 5); // .bak: margin 4
+  fs.writeFileSync(file, '{ broken');
+  s.set('print.margin', 6);
+  assert.equal(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))['print.margin'], 4);
+});

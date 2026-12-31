@@ -224,7 +224,11 @@ function ExplorerView() {
                     onContextMenu={(e) => photoMenu(e, p)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') A.openTab({ type: 'photo', ref: id }, { pinned: true });
-                      if (e.key === 'Delete') A.deletePhotos(sel ? selection : [id]);
+                      if (e.key === 'Delete') {
+                        e.preventDefault();
+                        e.stopPropagation(); // not a second time through the global shortcut
+                        A.deletePhotos(sel ? selection : [id]);
+                      }
                     }}
                   >
                     {p.urls.thumb ? <img className="thumb" src={p.urls.thumb} alt="" loading="lazy" /> : <VscFileMedia className="ticon" />}

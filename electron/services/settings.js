@@ -57,9 +57,19 @@ export class Settings extends EventEmitter {
   }
 
   save({ keepBackup = false } = {}) {
-    // the file being replaced is the last good one: keep it as .bak
-    if (!keepBackup && fs.existsSync(this.file)) copyFileAtomic(this.file, `${this.file}.bak`);
+    if (!keepBackup && fs.existsSync(this.file)) this._backup();
     writeFileAtomic(this.file, JSON.stringify(this.values, null, 2));
+  }
+
+  /** The file being replaced is the last good one: keep it as .bak. A secret that was changed or removed must not live on in the
+   *  backup, so the backup carries the secrets as they are now and everything else as it was. A file that is not valid settings
+   *  is not a good copy: the older .bak stays. */
+  _backup() {
+    const bak = `${this.file}.bak`;
+    const old = this._read(this.file);
+    if (!old || old instanceof Error) return;
+    for (const k of SECRET_KEYS) if (k in old) old[k] = this.values[k] ?? '';
+    writeFileAtomic(bak, JSON.stringify(old, null, 2));
   }
 
   get(key) {

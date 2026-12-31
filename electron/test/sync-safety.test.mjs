@@ -126,3 +126,72 @@ test('cleanup keeps recently uploaded blobs and stops if a record cannot be read
   }
   assert.ok(fs.existsSync(path.join(S.v1, 'blobs', 'used.jpg')));
 });
+
+// ------------------------------------------------------------ second review round
+const localPhoto = (S, id = 'p1') => {
+  S.db.run(`INSERT INTO photos (id,name,original_hash,original_ext,status,cloud,created_at,updated_at) VALUES ('${id}','a.jpg','${HASH}','.jpg','done',1,1,500)`);
+  fs.mkdirSync(S.paths.photoDir(id), { recursive: true });
+  fs.writeFileSync(S.paths.photoFile(id, 'final.jpg'), 'print');
+  const orig = S.paths.original(HASH, '.jpg');
+  fs.mkdirSync(path.dirname(orig), { recursive: true });
+  fs.writeFileSync(orig, 'original');
+};
+
+test('a new backup folder gets everything, not only records without their pictures', async () => {
+  const S = await makeStack('newplace');
+  localPhoto(S);
+  await S.sync.sync();
+  assert.ok(fs.existsSync(path.join(S.v1, 'files', 'photos', 'p1', 'final.jpg')));
+  assert.equal(S.sync.status().pending, 0);
+
+  const second = path.join(S.dir, 'cloud2');
+  S.sync.settings.set('cloud.folderPath', second);
+  const r = await S.sync.sync();
+  const v1b = path.join(second, 'ephotography', 'v1');
+  assert.equal(r.stats.pushed, 1);
+  assert.ok(fs.existsSync(path.join(v1b, 'meta', 'photos', 'p1.json')), 'the record');
+  assert.equal(fs.readFileSync(path.join(v1b, 'files', 'photos', 'p1', 'final.jpg'), 'utf8'), 'print', 'its picture');
+  assert.ok(fs.existsSync(path.join(v1b, 'blobs', `${HASH}.jpg`)), 'and its original');
+  assert.equal((await S.sync.sync()).stats.pushed, 0, 'and then it is quiet again');
+});
+
+test('turning "Upload original photos" on uploads the originals of photos that were already synced', async () => {
+  const S = await makeStack('originals');
+  S.sync.settings.set('cloud.syncOriginals', false);
+  localPhoto(S);
+  await S.sync.sync();
+  assert.ok(!fs.existsSync(path.join(S.v1, 'blobs', `${HASH}.jpg`)));
+  S.sync.settings.set('cloud.syncOriginals', true);
+  await S.sync.sync();
+  assert.ok(fs.existsSync(path.join(S.v1, 'blobs', `${HASH}.jpg`)));
+});
+
+test('the first run on an existing library only remembers the place and uploads nothing again', async () => {
+  const S = await makeStack('upgrade');
+  localPhoto(S);
+  await S.sync.sync();
+  S.db.run("DELETE FROM kv WHERE key='sync.target'"); // as before this version existed
+  assert.equal((await S.sync.sync()).stats.pushed, 0);
+  assert.ok(S.db.get("SELECT value FROM kv WHERE key='sync.target'"), 'the place is remembered now');
+});
+
+test('cleanup ignores files that are not records (desktop.ini, .DS_Store, Thumbs.db) but still stops for a broken record', async () => {
+  const S = await makeStack('junk');
+  S.write('meta/photos/keep.json', photo({}, { original: 'blobs/used.jpg' }));
+  S.write('meta/photos/desktop.ini', '[.ShellClassInfo]');
+  S.write('meta/photos/Thumbs.db', 'x');
+  S.write('meta/.DS_Store', 'x');
+  S.write('blobs/used.jpg', 'x');
+  S.write('blobs/old.jpg', 'x');
+  const later = Date.now() + 25 * 3600 * 1000;
+  const realNow = Date.now;
+  Date.now = () => later;
+  try {
+    assert.deepEqual(await S.sync.cleanup(), { removed: 1 });
+    S.write('meta/photos/broken.json', '{ not json');
+    await assert.rejects(S.sync.cleanup(), /nothing was deleted/);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.ok(fs.existsSync(path.join(S.v1, 'blobs', 'used.jpg')));
+});
