@@ -23,6 +23,7 @@ import {
   VscArrowSwap, VscCheck, VscDiscard, VscEye, VscInfo, VscLinkExternal, VscLoading, VscRedo, VscScreenFull, VscTrash, VscWand, VscZoomIn, VscZoomOut,
 } from '../icons.jsx';
 import { DevelopRenderer, histogram } from '../lib/developGL.js';
+import { draftFor, dropDraft, keepDraft } from '../lib/develop-drafts.js';
 import { clamp } from '../lib/format.js';
 import { useStore } from '../store.js';
 
@@ -68,8 +69,8 @@ function useSize(ref) {
 
 // ------------------------------------------------------------------ history
 /** Undo/redo for the develop object. `live` = slider drag (one step per drag), `set` = one step. */
-function useHistory(initial) {
-  const [s, setS] = useState(() => ({ past: [], present: initial, future: [], base: null }));
+function useHistory(initial, restored = null) {
+  const [s, setS] = useState(() => (restored ? { past: restored.past, present: restored.present, future: restored.future, base: null } : { past: [], present: initial, future: [], base: null }));
   const settle = (st) => (st.base && st.base !== st.present ? { past: [...st.past, st.base].slice(-150), present: st.present, future: [], base: null } : { ...st, base: null });
   const live = useCallback((fn) => setS((st) => {
     const next = typeof fn === 'function' ? fn(st.present) : fn;
@@ -91,7 +92,9 @@ function useHistory(initial) {
     if (!st.future.length) return st;
     return { past: [...st.past, st.present], present: st.future[0], future: st.future.slice(1), base: null };
   }), []);
-  return { present: s.present, canUndo: s.past.length > 0 || !!s.base, canRedo: s.future.length > 0, live, commit, set, undo, redo };
+  // what to keep when the editor goes away: the history as it stands (a stroke or drag still in progress counts as done)
+  const snapshot = useMemo(() => settle(s), [s]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { present: s.present, canUndo: s.past.length > 0 || !!s.base, canRedo: s.future.length > 0, live, commit, set, undo, redo, snapshot };
 }
 
 // Crop / rotate / flip / straighten rules: shared/develop.js (geoRotated, geoFlipped, geoWithAngle, geoWithAspect, geoRefit).
@@ -189,9 +192,21 @@ function ImageEditorInner({ photo, embedded, onDone, initialTool }) {
   const specs = useStore((s) => s.specs);
   const spec = specs.find((s) => s.id === photo.edit?.specId) || specs[0];
   const saved = useMemo(() => normalizeDevelop(photo.edit?.develop), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const hist = useHistory(saved);
+  const baseKey = useMemo(() => developKey(saved), [saved]);
+  const restored = useMemo(() => draftFor(photo.id, baseKey), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const hist = useHistory(saved, restored?.history);
   const d = hist.present;
-  const dirty = useMemo(() => developKey(d) !== developKey(saved), [d, saved]);
+  const dirty = useMemo(() => developKey(d) !== baseKey, [d, baseKey]);
+  const finished = useRef(false); // Apply or Discard was pressed: nothing is kept
+  // not applied yet: keep it for when this tab is shown again (see lib/develop-drafts.js)
+  useEffect(() => {
+    if (finished.current) return;
+    if (dirty) keepDraft(photo.id, baseKey, { past: hist.snapshot.past, present: hist.snapshot.present, future: hist.snapshot.future }, resolved.current);
+    else dropDraft(photo.id);
+  }, [hist.snapshot, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (restored) A.toast('info', 'Your unapplied edits to this photo were restored.');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tool, setTool] = useState(embedded ? 'crop' : initialTool);
   const [cornerMode, setCornerMode] = useState(false);
@@ -214,7 +229,7 @@ function ImageEditorInner({ photo, embedded, onDone, initialTool }) {
   const glRef = useRef(null);
   const dragRef = useRef(null);
   const spaceRef = useRef(false);
-  const resolved = useRef(new Map()); // strokeKey -> stroke as the engine resolved it (src / fill)
+  const resolved = useRef(restored?.resolved || new Map()); // strokeKey -> stroke as the engine resolved it (src / fill)
   const syncedKey = useRef(null);
   const pending = useRef(null);
   const inflight = useRef(false);
@@ -467,6 +482,8 @@ function ImageEditorInner({ photo, embedded, onDone, initialTool }) {
   // --------------------------------------------------------------- apply
   const tabSelf = A.tabId({ type: 'imageEditor', ref: photo.id });
   const leave = () => {
+    finished.current = true;
+    dropDraft(photo.id);
     if (embedded) onDone?.();
     else {
       A.openTab({ type: 'photo', ref: photo.id }, { pinned: true });

@@ -19,6 +19,7 @@ import { classifyFolder, detectSyncRoots, PROVIDERS } from './detect.js';
 import { FolderProvider, S3Provider } from './providers.js';
 
 const ENTITIES = ['folders', 'photos', 'sheets'];
+const RECORD_KEY = /\/meta\/(folders|photos|sheets)\/([A-Za-z0-9_-]+)\.json$/; // what a record is called in the cloud
 const TABLE = { folders: 'folders', photos: 'photos', sheets: 'sheets' };
 const PHOTO_FILES = ['work.jpg', 'cutout.png', 'mask.png', 'thumb.jpg', 'final.jpg', 'edited.jpg'];
 const MIME = { '.jpg': 'image/jpeg', '.png': 'image/png', '.pdf': 'application/pdf', '.json': 'application/json' };
@@ -196,6 +197,7 @@ export class SyncManager {
     const stats = { pulled: 0, pushed: 0, removed: 0, failed: 0, firstError: null };
     try {
       const prov = this.getProvider();
+      this._noteTarget();
       await prov.put(this.key('devices', `${this.deviceId}.json`), Buffer.from(JSON.stringify({ deviceId: this.deviceId, host: os.hostname(), studio: this.settings.get('profile.studioName'), seen: now() })), MIME['.json']);
       const skip = await this._pull(prov, stats);
       await this._push(prov, stats, skip);
@@ -216,11 +218,34 @@ export class SyncManager {
     }
   }
 
+  /** Where the library is backed up to. When that changes (another folder or bucket, another remote folder name, or "Upload original
+   *  photos" turned on) everything is pushed again: the records are marked as done for the OLD place, and without this a new place
+   *  would get nothing now and only records without their pictures later. The first run on a library only remembers the place,
+   *  so updating the app does not start a full upload. */
+  _noteTarget() {
+    const target = JSON.stringify(['provider', 'folderPath', 's3.endpoint', 's3.bucket', 'prefix', 'syncOriginals'].map((k) => this.settings.get(`cloud.${k}`)));
+    const known = this._kv('sync.target');
+    if (known === target) return;
+    if (known != null) {
+      this.db.tx(() => {
+        this.db.run("DELETE FROM kv WHERE key LIKE 'syncfiles:%'");
+        for (const e of ENTITIES) {
+          this.db.run(
+            `UPDATE sync_state SET synced_rev=NULL, remote_rev=NULL WHERE entity=@e AND id IN (SELECT id FROM ${TABLE[e]} WHERE cloud=1)`,
+            { e },
+          );
+        }
+        this._setKv('sync.target', target);
+      });
+      this.log?.info?.('Cloud: the backup location changed, everything will be uploaded again');
+    } else this._setKv('sync.target', target);
+  }
+
   async _pull(prov, stats) {
     const listing = await prov.list(this.key('meta'));
     const todo = [];
     for (const obj of listing) {
-      const m = /\/meta\/(folders|photos|sheets)\/([A-Za-z0-9_-]+)\.json$/.exec(obj.key);
+      const m = RECORD_KEY.exec(obj.key);
       if (!m) continue;
       const [, entity, id] = m;
       const st = this.db.get('SELECT * FROM sync_state WHERE entity=@entity AND id=@id', { entity, id });
@@ -437,7 +462,8 @@ export class SyncManager {
   async cleanup() {
     await this.current?.catch(() => {});
     const prov = this.getProvider();
-    const metas = await prov.list(this.key('meta'));
+    // only real records: a desktop.ini, .DS_Store or Thumbs.db that a folder sync leaves behind is not one
+    const metas = (await prov.list(this.key('meta'))).filter((m) => RECORD_KEY.test(m.key));
     // no records at all more likely means they are not there yet than that every blob is garbage
     if (!metas.length) return { removed: 0 };
     const used = new Set();

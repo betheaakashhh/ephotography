@@ -166,17 +166,19 @@ export class Library {
     this._changed();
   }
 
+  /** Removes the folder and the folders under it. The photos and sheets inside are NOT deleted: they go back to "All photos",
+   *  as the confirmation says (their cloud flag stays, like when a photo is moved out of a folder). */
   deleteFolder(id) {
-    // deletes sub-folders and their photos too
     const ids = this._folderTree(id);
-    const photoIds = [];
-    for (const fid of ids) for (const r of this.db.all('SELECT id FROM photos WHERE folder_id=@f AND deleted=0', { f: fid })) photoIds.push(r.id);
-    this.deletePhotos(photoIds);
     const t = now();
     this.db.tx(() => {
-      for (const fid of ids) this.db.run('UPDATE folders SET deleted=1, updated_at=@t WHERE id=@fid', { fid, t });
+      for (const f of ids) {
+        for (const table of ['photos', 'sheets']) this.db.run(`UPDATE ${table} SET folder_id=NULL, updated_at=@t WHERE folder_id=@f AND deleted=0`, { f, t });
+        this.db.run('UPDATE folders SET deleted=1, updated_at=@t WHERE id=@f', { f, t });
+      }
     });
     this._changed();
+    this.bus.emit('sync:dirty');
   }
 
   setFolderCloud(id, on) {

@@ -187,6 +187,7 @@ for (const c of COMMANDS) {
 }
 
 export function handleGlobalKey(e) {
+  if (e.defaultPrevented) return false; // a control already used this key (Delete on a tab closes the tab, not the photo)
   const combo = eventToKeys(e);
   if (!combo) return false;
   const c = keyMap.get(combo);
